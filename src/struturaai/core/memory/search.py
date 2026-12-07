@@ -20,6 +20,7 @@ log = logging.getLogger(__name__)
 
 RRF_K = 60
 EMBED_TIMEOUT_S = 20.0
+SEMANTIC_MARGIN = 0.06
 
 
 @dataclass
@@ -32,6 +33,7 @@ class Hit:
     subject_id: str | None = None
     subject_title: str | None = None
     why: list[str] = field(default_factory=list)
+    sim: float | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {"id": self.id, "type": self.type, "type_label": TYPE_LABELS.get(self.type, self.type),
@@ -94,6 +96,7 @@ class HybridSearch:
             if hit is None or (types and hit.type not in types):
                 continue
             if nid in sims:
+                hit.sim = sims[nid]
                 hit.why.append(f"semelhança {sims[nid]:.2f}")
             hits.append(hit)
         # bônus pequeno para o que o usuário confirmou
@@ -128,9 +131,14 @@ class HybridSearch:
         if not hits:
             return "", []
         chosen: list[Hit] = []
+        top_sim = max((h.sim for h in hits if h.sim is not None), default=0.0)
         for h in hits:
+            signals = {w for w in h.why if not w.startswith("semelhança")}
             # cada fonte precisa de algum sinal além de vizinhança no grafo
-            if h.why == ["relacionado"] and h.type != "memory":
+            if signals == {"relacionado"} and h.type != "memory":
+                continue
+            # só pelo significado: precisa estar perto do melhor resultado (corta o "mais ou menos parecido")
+            if signals == {"significado"} and (h.sim or 0) < top_sim - SEMANTIC_MARGIN:
                 continue
             chosen.append(h)
             if len(chosen) >= limit:

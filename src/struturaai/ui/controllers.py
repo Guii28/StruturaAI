@@ -246,7 +246,8 @@ class ChatController(QObject):
             ["id", "title", "pinned", "created_at", "updated_at", "last_message_at", "message_count"])
         self.messages = DictListModel(
             ["id", "role", "content", "status", "model_name", "token_in", "token_out", "error", "thinking",
-             "created_at", "function", "function_label", "routed_by", "tools", "fallback_reason", "route_reason"])
+             "created_at", "function", "function_label", "routed_by", "tools", "fallback_reason", "route_reason",
+             "sources"])
         self._current = ""
         self._stream_id = ""
         self._model_override = ""
@@ -354,6 +355,8 @@ class ChatController(QObject):
                 "routed_by": data["routed_by"], "model_name": data["model"],
                 "fallback_reason": data.get("fallback_reason") or "",
             })
+        elif name == "chat.sources":
+            self.messages.update(data["message_id"], {"sources": data.get("sources") or []})
         elif name == "chat.tool":
             m = self.messages.get(data["message_id"])
             if m is not None:
@@ -385,6 +388,7 @@ class ChatController(QObject):
         out["tools"] = meta.get("tools") or []
         out["fallback_reason"] = (meta.get("fallback") or {}).get("reason", "")
         out["route_reason"] = (meta.get("route") or {}).get("reason", "")
+        out["sources"] = meta.get("sources") or []
         return out
 
     # ------------------------------------------------------------------ ações

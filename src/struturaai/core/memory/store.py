@@ -179,6 +179,10 @@ class MemoryStore:
                                   (now, now, fid))
                 self.conn.execute("UPDATE edge SET deleted_at=? WHERE src_id=? AND deleted_at IS NULL", (now, fid))
                 self.conn.execute("DELETE FROM fts_node WHERE node_id=?", (fid,))
+            for fid, text in payload.get("facts_updated", []):
+                self.conn.execute("UPDATE memory_item SET text=? WHERE node_id=?", (text, fid))
+                self.conn.execute("UPDATE node SET title=? WHERE id=?", (short_title(text), fid))
+                self._reindex(fid)
             for old in payload.get("facts_superseded", []):
                 self.conn.execute("UPDATE memory_item SET status='active', valid_to=NULL WHERE node_id=?", (old,))
             for eid in payload.get("edges_created", []):

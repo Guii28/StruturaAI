@@ -5,10 +5,13 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from struturaai.core.db.connection import transaction
 from struturaai.core.memory.service import MemoryService
 from struturaai.core.memory.store import ENTITY_TYPES, KIND_LABELS, MEMORY_KINDS, TYPE_LABELS, LockedError, NotFound
 from struturaai.shared.ipc import protocol as p
 
+# relações usadas internamente (origem, menções): não aparecem para escolha manual
+INTERNAL_RELATIONS = {"about", "subject_of", "mentions", "mentioned_in", "derived_from", "source_of"}
 UserAction = Callable[[str, dict], Awaitable[dict]]
 
 
@@ -44,7 +47,7 @@ def register(server: Any, memory: MemoryService, user_action: UserAction) -> Non
         return {"counts": store.stats(), "index": memory.vectors.status(), "jobs": memory.jobs.stats(),
                 "types": [{"code": t, "label": TYPE_LABELS[t]} for t in ENTITY_TYPES],
                 "kinds": [{"code": k, "label": KIND_LABELS[k]} for k in MEMORY_KINDS],
-                "relations": store.rel_types()}
+                "relations": [r for r in store.rel_types() if r["code"] not in INTERNAL_RELATIONS]}
 
     def graph(params: dict) -> dict:
         return store.graph(params.get("center") or None, int(params.get("depth", 1)),
@@ -152,6 +155,10 @@ def register(server: Any, memory: MemoryService, user_action: UserAction) -> Non
 
     def reindex(_: dict) -> dict:
         n = store.reindex_all()
+        model = memory.vectors.model()
+        if model:   # vetores são derivados: apagar e gerar de novo em segundo plano
+            with transaction(store.conn):
+                store.conn.execute("DELETE FROM embedding WHERE model=?", (model,))
         memory.jobs.wake()
         return {"nodes": n, "index": memory.vectors.status()}
 

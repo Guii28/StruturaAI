@@ -11,6 +11,7 @@ Item {
     height: implicitHeight
     property bool hovered: hover.hovered
     readonly property var toolList: model.tools || []
+    readonly property var sourceList: model.sources || []
     HoverHandler { id: hover }
 
     // Mensagem do usuário
@@ -135,6 +136,43 @@ Item {
                         ToolTip.visible: chipHover.hovered && (modelData.error || "") !== ""
                         ToolTip.text: modelData.error || ""
                         HoverHandler { id: chipHover }
+                    }
+                }
+            }
+
+            // Fontes: o que foi consultado na memória para esta resposta
+            Flow {
+                Layout.fillWidth: true
+                visible: !root.isUser && root.sourceList.length > 0
+                spacing: 6
+                Label2 { text: "Memória consultada:"; muted: true; font.pixelSize: Theme.fontXs; height: 24
+                         verticalAlignment: Text.AlignVCenter }
+                Repeater {
+                    model: root.isUser ? [] : root.sourceList.slice(0, 8)
+                    AbstractButton {
+                        id: src
+                        required property var modelData
+                        required property int index
+                        height: 24
+                        width: srcRow.implicitWidth + 16
+                        hoverEnabled: true
+                        enabled: !modelData.deleted
+                        onClicked: Memory.openNode(modelData.id)
+                        background: Rectangle { radius: 12; color: src.hovered ? Theme.hover : Theme.selected }
+                        contentItem: Item {
+                            Row {
+                                id: srcRow
+                                anchors.centerIn: parent
+                                spacing: 5
+                                Label2 { text: "[" + (src.index + 1) + "]"; font.pixelSize: Theme.fontXs; muted: true
+                                         anchors.verticalCenter: parent.verticalCenter }
+                                Label2 { text: src.modelData.label; font.pixelSize: Theme.fontXs; secondary: true
+                                         anchors.verticalCenter: parent.verticalCenter }
+                            }
+                        }
+                        ToolTip.visible: hovered && (modelData.text || "") !== ""
+                        ToolTip.delay: 300
+                        ToolTip.text: modelData.text || ""
                     }
                 }
             }

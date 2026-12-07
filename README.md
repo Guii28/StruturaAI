@@ -2,7 +2,7 @@
 
 Segundo cérebro local para Windows 11: conversas com modelos do Ollama, memória, setores, tarefas, calendário, conteúdo e documentos — tudo rodando no seu computador.
 
-Status: **Fase 2 concluída** (estrutura desktop, identidade visual, navegação, configurações, banco de dados, integração com o Ollama, detecção de modelos e conversas). As próximas fases estão em [docs/00-PLANO-TECNICO-FASE-0.md](docs/00-PLANO-TECNICO-FASE-0.md).
+Status: **Fase 3 concluída**: conversas com o Ollama, Gerenciador de IA (funções, roteamento, ferramentas, permissões e histórico de ações) e memória inteligente (grafo de conhecimento, aprendizado automático, busca por significado e tela Memória). As próximas fases estão em [docs/00-PLANO-TECNICO-FASE-0.md](docs/00-PLANO-TECNICO-FASE-0.md).
 
 ## Abrir o app (desenvolvimento)
 
@@ -18,7 +18,7 @@ Depois, dê dois cliques em `StruturaAI.cmd` ou rode:
 uv run struturaai
 ```
 
-O app usa somente os modelos que já estão instalados no Ollama; ele nunca baixa modelos sozinho.
+O app usa somente os modelos que já estão instalados no Ollama; ele nunca baixa modelos sozinho. A busca por significado da memória usa um modelo de embeddings instalado (por exemplo, `nomic-embed-text`); sem ele, a busca funciona por palavras e nomes.
 
 ## Onde ficam os dados
 

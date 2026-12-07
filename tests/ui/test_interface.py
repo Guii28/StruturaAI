@@ -119,7 +119,7 @@ def test_paginas_do_gerenciador_de_ia(runtime, qtbot):
     win.setProperty("section", 10)
     qtbot.wait(100)
     screen = _settings_screen(runtime)
-    for page in range(8):
+    for page in range(9):
         screen.setProperty("page", page)
         qtbot.wait(120)
     runtime.ai.updateProfile("writing", {"model": "llama3.2:3b"})
@@ -168,4 +168,52 @@ def test_confirmacao_de_acao_e_desfazer(runtime, qtbot):
     runtime.actions.undo(runtime.actions.items[0]["id"])
     qtbot.waitUntil(lambda: runtime.chat.conversations.get(target) is not None, timeout=5000)
     fake.tool_models = set()
+    assert not qml_errors(runtime), qml_errors(runtime)
+
+
+def test_tela_de_memoria_grafo_detalhes_e_fontes(runtime, qtbot):
+    fake = runtime.fake
+    fake.models = ["llama3.2:3b", "qwen3:4b", "nomic-embed-text:latest"]
+    fake.extractions = {"Clínica Sorriso": {
+        "relevante": True,
+        "entidades": [{"nome": "Deivis Souza", "tipo": "pessoa", "descricao": "Dono da Clínica Sorriso"},
+                      {"nome": "Clínica Sorriso", "tipo": "empresa", "descricao": ""}],
+        "fatos": [{"tipo": "preferencia", "sujeito": "Deivis Souza", "texto": "Deivis prefere reuniões pela manhã.",
+                   "chave": "", "confianca": 0.9, "data": ""}],
+        "relacoes": [{"origem": "Deivis Souza", "relacao": "trabalha_em", "destino": "Clínica Sorriso"}]}}
+    runtime.ollama.refresh()
+    mem = runtime.memory
+    runtime.chat.newConversation()
+    assert runtime.chat.send("O Deivis Souza é dono da Clínica Sorriso e prefere reuniões pela manhã")
+    qtbot.waitUntil(lambda: len(mem.graphNodes) >= 2, timeout=15000)
+    win = runtime.window()
+    win.setProperty("section", 2)
+    qtbot.wait(300)
+    assert {n["label"] for n in mem.graphNodes} >= {"Deivis Souza", "Clínica Sorriso"}
+    assert len(mem.graphEdges) >= 1 and "pessoa" in mem.summary
+    deivis = next(n for n in mem.graphNodes if n["label"] == "Deivis Souza")
+    mem.select(deivis["id"])
+    qtbot.waitUntil(lambda: mem.detail.get("node", {}).get("id") == deivis["id"], timeout=5000)
+    assert mem.detail["facts"][0]["text"] == "Deivis prefere reuniões pela manhã."
+    assert mem.detail["provenance"]
+    mem.focus(deivis["id"])
+    qtbot.waitUntil(lambda: mem.center == deivis["id"], timeout=5000)
+    # correção manual pela tela
+    mem.updateFact(mem.detail["facts"][0]["id"], "Deivis prefere reuniões às 9h.")
+    qtbot.waitUntil(lambda: bool(mem.detail.get("facts")) and mem.detail["facts"][0]["text"] == "Deivis prefere reuniões às 9h.",
+                    timeout=5000)
+    # busca
+    mem.search("reuniões")
+    qtbot.waitUntil(lambda: not mem.searching and bool(mem.results), timeout=15000)
+    qtbot.wait(200)
+    mem.search("")
+    # a próxima resposta mostra a memória consultada
+    win.setProperty("section", 1)
+    assert runtime.chat.send("Que horas o Deivis prefere reunião?")
+    msgs = runtime.chat.messages
+    qtbot.waitUntil(lambda: msgs.count == 4 and msgs.items[3]["status"] == "complete", timeout=15000)
+    assert any(s["label"] == "Deivis Souza" for s in msgs.items[3]["sources"])
+    mem.openNode(deivis["id"])
+    qtbot.waitUntil(lambda: win.property("section") == 2, timeout=3000)
+    qtbot.wait(200)
     assert not qml_errors(runtime), qml_errors(runtime)

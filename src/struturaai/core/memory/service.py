@@ -22,7 +22,7 @@ from struturaai.core.memory.extractor import MemoryExtractor, worth_extracting
 from struturaai.core.memory.ingest import MemoryIngestor
 from struturaai.core.memory.search import Hit, HybridSearch
 from struturaai.core.memory.store import TYPE_LABELS, MemoryStore
-from struturaai.core.memory.text import name_similarity
+from struturaai.core.memory.text import name_similarity, short_title
 from struturaai.core.memory.vectors import EmbeddingService
 from struturaai.core.repositories.conversations import ConversationRepository, NotFoundError
 from struturaai.core.repositories.operations import OperationRepository
@@ -202,13 +202,17 @@ class MemoryService:
             "SELECT s.source_node_id, s.score, n.type, n.title, n.deleted_at, m.text, m.subject_id, "
             "sub.title AS subject_title FROM message_source s JOIN node n ON n.id=s.source_node_id "
             "LEFT JOIN memory_item m ON m.node_id=n.id LEFT JOIN node sub ON sub.id=m.subject_id "
-            "WHERE s.message_id=? ORDER BY s.score DESC", (message_id,))
+            "WHERE s.message_id=? ORDER BY s.rowid", (message_id,))
         out = []
         for r in rows:
-            label = r["title"] if r["type"] != "memory" else (r["subject_title"] or "Você")
+            if r["type"] == "memory":
+                label = short_title(r["text"] or r["title"], 42)
+                text = f"Sobre {r['subject_title'] or 'você'}: {r['text']}"
+            else:
+                label, text = r["title"], TYPE_LABELS.get(r["type"], r["type"])
             out.append({"id": r["source_node_id"], "type": r["type"],
                         "type_label": TYPE_LABELS.get(r["type"], r["type"]), "label": label,
-                        "text": r["text"] or "", "deleted": bool(r["deleted_at"])})
+                        "subject": r["subject_title"], "text": text, "deleted": bool(r["deleted_at"])})
         return out
 
     # ------------------------------------------------------------------ origem

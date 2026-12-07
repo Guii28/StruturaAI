@@ -204,6 +204,8 @@ class CoreApp:
         if "ollama.base_url" in saved or "ollama.request_timeout_s" in saved:
             cfg = self.settings.get_all()
             await self.ollama.set_base_url(cfg["ollama.base_url"], cfg["ollama.request_timeout_s"])
+        if any(k.startswith("memory.") for k in saved):
+            self.jobs.wake()
         all_values = self.settings.get_all()
         self.bus.emit("settings.changed", {"values": all_values, "changed": list(saved)})
         return all_values

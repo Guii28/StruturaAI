@@ -237,3 +237,20 @@ def test_extracao_tolerante_descarta_so_o_item_ruim():
     assert [x.nome for x in e.entidades] == ["Ana"]
     assert e.fatos[0].tipo == "fato" and e.fatos[0].data == "" and len(e.fatos) == 1
     assert e.relacoes[0].relacao == "relacionado_a"
+
+
+def test_mesmo_fato_mais_completo_nao_duplica(store):
+    from struturaai.core.memory.ingest import same_fact
+
+    assert same_fact("Deivis Souza é dono da Clínica Sorriso.", "Deivis Souza é dono da Clínica Sorriso, em Curitiba")
+    assert not same_fact("O telefone do Deivis é 41 1111-1111.", "O telefone do Deivis é 41 2222-2222.")
+    ing = MemoryIngestor(store)
+    f = {"tipo": "fato", "sujeito": "Deivis", "chave": "", "confianca": 0.9}
+    ing.apply(ex([("Deivis", "pessoa", "")], [{**f, "texto": "Deivis é dono da Clínica Sorriso."}]),
+              source_message_id=None, conversation_id=None, min_confidence=0.5)
+    r = ing.apply(ex([("Deivis", "pessoa", "")], [{**f, "texto": "Deivis é dono da Clínica Sorriso, em Curitiba."}]),
+                  source_message_id=None, conversation_id=None, min_confidence=0.5)
+    pid = store.find_by_alias("Deivis")[0]["id"]
+    assert [m["text"] for m in store.memories_of(pid)] == ["Deivis é dono da Clínica Sorriso, em Curitiba."]
+    store.revert_ingest(r.to_dict())
+    assert [m["text"] for m in store.memories_of(pid)] == ["Deivis é dono da Clínica Sorriso."]

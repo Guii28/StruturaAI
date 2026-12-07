@@ -36,8 +36,7 @@ ApplicationWindow {
 
             OverviewScreen { onOpenAssistant: window.go(1); onOpenSettings: window.go(10) }
             AssistantScreen { onOpenSettings: window.go(10) }
-            PlaceholderScreen { title: "Memória"; phase: "Fase 3"
-                description: "O grafo de conhecimento: pessoas, empresas, projetos e decisões ligados entre si, com busca semântica, edição e histórico." }
+            MemoryScreen {}
             PlaceholderScreen { title: "Setores"; phase: "Fase 4"
                 description: "Organize sua vida em setores e espaços independentes, como clientes, trabalho, estudos e projetos pessoais." }
             PlaceholderScreen { title: "Pessoas e empresas"; phase: "Fase 4"
@@ -62,5 +61,10 @@ ApplicationWindow {
     Connections {
         target: App
         function onToast(kind, text) { toast.show(kind, text) }
+    }
+    Connections {
+        target: Memory
+        function onOpenRequested() { window.go(2) }
+        function onOpenConversationRequested(cid) { Chat.open(cid); window.go(1) }
     }
 }

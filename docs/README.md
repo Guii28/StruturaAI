@@ -7,5 +7,6 @@
 | [02-IDENTIDADE-VISUAL-LOGOS.md](02-IDENTIDADE-VISUAL-LOGOS.md) | Inventário dos logotipos, paleta, uso por aplicação, formatos faltantes |
 | [03-FASE-1-ENTREGA.md](03-FASE-1-ENTREGA.md) | O que a Fase 1 entregou, decisões, testes e limitações |
 | [04-FASE-2-ENTREGA.md](04-FASE-2-ENTREGA.md) | Gerenciador de IA: funções, reserva, roteador, ferramentas, permissões |
+| [05-FASE-3-ENTREGA.md](05-FASE-3-ENTREGA.md) | Memória inteligente: grafo, extração, duplicatas, versões, busca híbrida, tela Memória |
 
-Status: FASES 0 a 2 concluídas · FASE 3 em andamento.
+Status: FASES 0 a 3 concluídas · FASE 4 em andamento.

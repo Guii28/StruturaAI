@@ -14,8 +14,8 @@ from struturaai.core.memory.store import TYPE_LABELS, LockedError, NotFound
 
 TipoEntidade = Literal["pessoa", "empresa", "projeto", "local", "assunto"]
 TipoFato = Literal["fato", "preferencia", "decisao", "ideia", "contato", "pendencia", "compromisso", "anotacao"]
-Relacao = Literal["trabalha_em", "cliente_de", "participa_de", "parte_de", "fica_em", "conhece",
-                  "responsavel_por", "relacionado_a"]
+Relacao = Literal["trabalha_em", "dono_de", "socio_de", "cliente_de", "participa_de", "parte_de", "fica_em",
+                  "parente_de", "conhece", "responsavel_por", "relacionado_a"]
 
 
 class BuscarMemoria(BaseModel):

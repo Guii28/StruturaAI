@@ -28,9 +28,10 @@ ENTITY_TYPES_PT = {"pessoa": "person", "empresa": "organization", "projeto": "pr
                    "assunto": "topic"}
 FACT_KINDS_PT = {"fato": "fact", "preferencia": "preference", "decisao": "decision", "ideia": "idea",
                  "contato": "contact_info", "pendencia": "task", "compromisso": "event", "anotacao": "note"}
-RELATIONS_PT = {"trabalha_em": "works_at", "cliente_de": "client_of", "participa_de": "participates_in",
-                "parte_de": "part_of", "fica_em": "located_in", "conhece": "knows",
-                "responsavel_por": "responsible_for", "relacionado_a": "related_to"}
+RELATIONS_PT = {"trabalha_em": "works_at", "dono_de": "owns", "socio_de": "partner_of", "cliente_de": "client_of",
+                "participa_de": "participates_in", "parte_de": "part_of", "fica_em": "located_in",
+                "parente_de": "family_of", "conhece": "knows", "responsavel_por": "responsible_for",
+                "relacionado_a": "related_to"}
 
 SCHEMA: dict[str, Any] = {
     "type": "object",

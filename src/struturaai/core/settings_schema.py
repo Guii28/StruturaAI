@@ -39,7 +39,7 @@ class AppSettings(BaseModel):
     memory_auto_extract: bool = True           # aprender automaticamente com as mensagens do usuário
     memory_min_confidence: float = Field(0.6, ge=0.0, le=1.0)
     memory_use_in_chat: bool = True            # consultar a memória antes de responder
-    memory_context_items: int = Field(8, ge=1, le=20)
+    memory_context_items: int = Field(6, ge=1, le=20)
     memory_semantic_threshold: float = Field(0.5, ge=0.0, le=1.0)
     memory_embedding_model: str = ""           # vazio = primeiro modelo de embeddings instalado
     # Backup

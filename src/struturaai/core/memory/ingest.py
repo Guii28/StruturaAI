@@ -40,6 +40,16 @@ def text_similarity(a: str, b: str) -> float:
     return 1.0 if na == nb else SequenceMatcher(None, na, nb).ratio()
 
 
+def same_fact(a: str, b: str) -> bool:
+    """Mesmo conteúdo, mesmo que um seja mais completo ("dono da clínica" ~ "dono da clínica, em Curitiba").
+    Valores diferentes (telefones, datas) não batem, porque os números não estão contidos."""
+    if text_similarity(a, b) >= SAME_TEXT:
+        return True
+    ta, tb = set(tokens(a)), set(tokens(b))
+    small, big = sorted((ta, tb), key=len)
+    return len(small) >= 3 and len(small & big) / len(small) >= 0.85
+
+
 @dataclass
 class IngestResult:
     entities_created: list[str] = field(default_factory=list)
@@ -48,6 +58,7 @@ class IngestResult:
     facts_reinforced: list[str] = field(default_factory=list)
     facts_superseded: list[str] = field(default_factory=list)
     facts_suggested: list[str] = field(default_factory=list)
+    facts_updated: list[list[str]] = field(default_factory=list)   # [id, texto anterior]
     edges_created: list[str] = field(default_factory=list)
     merge_suggestions: int = 0
     skipped_low_confidence: int = 0
@@ -178,7 +189,12 @@ class MemoryIngestor:
               event_date: str | None, source: str | None, status: str, actor: str, res: IngestResult) -> None:
         existing = self._active_facts(subject)
         for f in existing:
-            if text_similarity(f["text"], text) >= SAME_TEXT:
+            if same_fact(f["text"], text):
+                richer = len(tokens(text)) > len(tokens(f["text"]))
+                editable = not f["verified"] and "text" not in f["locked_fields"] and f["status"] == "active"
+                if richer and editable and actor == "ai":
+                    self.store.update_memory(f["id"], {"text": text}, actor="ai")  # versão mais completa
+                    res.facts_updated.append([f["id"], f["text"]])
                 self.store.reinforce(f["id"], confidence)
                 res.facts_reinforced.append(f["id"])
                 return
