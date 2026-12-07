@@ -1,0 +1,73 @@
+"""Configurações conhecidas, com valores padrão e validação.
+
+Toda configuração gravada passa por aqui: chaves desconhecidas e valores inválidos são recusados.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field, ValidationError, field_validator
+
+
+class AppSettings(BaseModel):
+    # Geral
+    general_user_name: str = Field("", max_length=80)
+    # Aparência
+    ui_theme: Literal["system", "light", "dark"] = "system"
+    ui_sidebar_collapsed: bool = False
+    # Ollama
+    ollama_base_url: str = "http://127.0.0.1:11434"
+    ollama_default_model: str = ""
+    ollama_temperature: float = Field(0.7, ge=0.0, le=2.0)
+    ollama_top_p: float = Field(0.9, ge=0.0, le=1.0)
+    ollama_num_ctx: int = Field(8192, ge=512, le=262144)
+    ollama_keep_alive_minutes: int = Field(5, ge=0, le=1440)
+    ollama_request_timeout_s: int = Field(300, ge=10, le=3600)
+    # Assistente
+    chat_system_prompt: str = Field(
+        "Você é o StruturaAI, um assistente pessoal local. Responda em português do Brasil, "
+        "de forma clara e objetiva.",
+        max_length=8000,
+    )
+    # Backup
+    backup_auto_enabled: bool = True
+    backup_auto_keep: int = Field(7, ge=1, le=90)
+
+    @field_validator("ollama_base_url")
+    @classmethod
+    def _url(cls, v: str) -> str:
+        v = v.strip().rstrip("/")
+        if not (v.startswith("http://") or v.startswith("https://")):
+            raise ValueError("o endereço deve começar com http:// ou https://")
+        return v
+
+
+# chave pública (com ponto) <-> campo do modelo
+def key_to_field(key: str) -> str:
+    return key.replace(".", "_")
+
+
+def field_to_key(field: str) -> str:
+    prefix, _, rest = field.partition("_")
+    return f"{prefix}.{rest}"
+
+
+KNOWN_KEYS = {field_to_key(f) for f in AppSettings.model_fields}
+
+
+def validate_value(key: str, value: Any) -> Any:
+    if key not in KNOWN_KEYS:
+        raise KeyError(key)
+    field = key_to_field(key)
+    data = AppSettings().model_dump()
+    data[field] = value
+    try:
+        return AppSettings.model_validate(data).model_dump()[field]
+    except ValidationError as exc:
+        msg = exc.errors()[0].get("msg", "valor inválido")
+        raise ValueError(msg) from exc
+
+
+def defaults() -> dict[str, Any]:
+    return {field_to_key(k): v for k, v in AppSettings().model_dump().items()}

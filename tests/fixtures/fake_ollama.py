@@ -1,0 +1,141 @@
+"""Servidor HTTP que imita a API do Ollama, para testes determinísticos (sem GPU nem modelos).
+
+Não é usado pelo aplicativo: existe apenas para os testes automatizados.
+"""
+
+from __future__ import annotations
+
+import json
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any
+
+
+class FakeOllama:
+    def __init__(self) -> None:
+        self.models: list[str] = ["llama3.2:3b", "qwen3:4b"]
+        self.loaded: set[str] = set()
+        self.reply_words: list[str] = ["Olá", ",", " eu", " sou", " o", " modelo", " de", " teste", "."]
+        self.word_delay = 0.01
+        self.requests: list[dict[str, Any]] = []
+        self.fail_chat_with: str | None = None
+        self._server: ThreadingHTTPServer | None = None
+        self._thread: threading.Thread | None = None
+        self.port = 0
+
+    @property
+    def url(self) -> str:
+        return f"http://127.0.0.1:{self.port}"
+
+    def start(self, port: int = 0) -> FakeOllama:
+        fake = self
+
+        class Handler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, *a: Any) -> None:  # silencioso
+                pass
+
+            def end_headers(self) -> None:
+                # Sem keep-alive: ao parar o servidor, nenhuma conexão antiga continua respondendo.
+                self.send_header("Connection", "close")
+                self.close_connection = True
+                super().end_headers()
+
+            def handle(self) -> None:
+                try:
+                    super().handle()
+                except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError):
+                    pass
+
+            def _json(self, code: int, obj: Any) -> None:
+                body = json.dumps(obj).encode()
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_GET(self) -> None:  # noqa: N802
+                if self.path == "/api/version":
+                    self._json(200, {"version": "0.40.19-fake"})
+                elif self.path == "/api/tags":
+                    self._json(200, {"models": [
+                        {"name": m, "model": m, "size": 2_000_000_000, "modified_at": "2026-12-01T00:00:00Z",
+                         "digest": "sha256:" + str(abs(hash(m))),
+                         "details": {"family": m.split(":")[0], "parameter_size": "3B",
+                                     "quantization_level": "Q4_K_M"}} for m in fake.models]})
+                elif self.path == "/api/ps":
+                    self._json(200, {"models": [{"name": m, "model": m, "size_vram": 1_000_000_000,
+                                                 "expires_at": "2026-12-07T20:00:00Z", "context_length": 8192}
+                                                for m in sorted(fake.loaded)]})
+                else:
+                    self._json(404, {"error": "not found"})
+
+            def do_POST(self) -> None:  # noqa: N802
+                length = int(self.headers.get("Content-Length", 0))
+                payload = json.loads(self.rfile.read(length) or b"{}")
+                fake.requests.append({"path": self.path, "body": payload})
+                model = payload.get("model", "")
+                if self.path == "/api/show":
+                    if model not in fake.models:
+                        return self._json(404, {"error": f"model '{model}' not found"})
+                    return self._json(200, {"capabilities": ["completion"],
+                                            "model_info": {"llama.context_length": 131072},
+                                            "details": {"family": "llama"}})
+                if self.path == "/api/generate":
+                    fake.loaded.discard(model)
+                    return self._json(200, {"model": model, "done": True, "done_reason": "unload"})
+                if self.path == "/api/chat":
+                    if model not in fake.models:
+                        return self._json(404, {"error": f"model '{model}' not found, try pulling it first"})
+                    fake.loaded.add(model)
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/x-ndjson")
+                    self.send_header("Transfer-Encoding", "chunked")
+                    self.end_headers()
+                    try:
+                        for w in fake.reply_words:
+                            self._chunk({"model": model, "message": {"role": "assistant", "content": w},
+                                         "done": False})
+                            time.sleep(fake.word_delay)
+                        if fake.fail_chat_with:
+                            self._chunk({"error": fake.fail_chat_with})
+                        else:
+                            self._chunk({"model": model, "message": {"role": "assistant", "content": ""},
+                                         "done": True, "done_reason": "stop", "prompt_eval_count": 42,
+                                         "eval_count": len(fake.reply_words)})
+                        self.wfile.write(b"0\r\n\r\n")
+                    except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                        pass
+                    return None
+                return self._json(404, {"error": "not found"})
+
+            def _chunk(self, obj: Any) -> None:
+                data = (json.dumps(obj) + "\n").encode()
+                self.wfile.write(f"{len(data):x}\r\n".encode() + data + b"\r\n")
+                self.wfile.flush()
+
+        self._server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+        self._server.daemon_threads = True
+        self.port = self._server.server_address[1]
+        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
+        self._thread.start()
+        return self
+
+    def stop(self) -> None:
+        if self._server:
+            self._server.shutdown()
+            self._server.server_close()
+            self._server = None
+
+
+if __name__ == "__main__":  # servidor manual para testar a interface sem Ollama
+    import sys
+
+    f = FakeOllama()
+    f.word_delay = 0.05
+    f.start(int(sys.argv[1]) if len(sys.argv) > 1 else 11999)
+    print("fake ollama em", f.url)
+    threading.Event().wait()
