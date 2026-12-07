@@ -623,6 +623,11 @@ class MemoryStore:
         self.conn.execute("INSERT INTO fts_node(node_id, title, aliases, body) VALUES (?,?,?,?)",
                           (node_id, r["title"], aliases, body))
 
+    def reindex(self, node_id: str) -> None:
+        """Atualiza a busca textual de um nó (usar depois de mudar título, descrição ou apelidos)."""
+        with transaction(self.conn):
+            self._reindex(node_id)
+
     def reindex_all(self) -> int:
         ids = [r[0] for r in self.conn.execute("SELECT id FROM node WHERE deleted_at IS NULL")]
         with transaction(self.conn):
