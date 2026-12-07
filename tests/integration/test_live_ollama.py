@@ -55,3 +55,32 @@ def test_conversa_real_com_streaming_e_reinicio(tmp_path):
         assert [m["role"] for m in msgs] == ["user", "assistant"] and msgs[1]["model"] == model
     finally:
         core2.stop()
+
+
+def test_ferramentas_com_modelo_real(tmp_path):
+    """O modelo real chama uma ferramenta interna (renomear a conversa) e a ação fica auditada."""
+    model = "qwen3.5:4b"
+    try:
+        names = [m["name"] for m in httpx.get(f"{OLLAMA}/api/tags", timeout=3).json()["models"]]
+    except httpx.HTTPError:
+        pytest.skip("Ollama real não está rodando")
+    if model not in names:
+        pytest.skip(f"{model} não instalado")
+    core = Core(tmp_path / "d")
+    try:
+        core.call("settings.set", {"values": {"ollama.base_url": OLLAMA, "ollama.default_model": model}})
+        deadline = time.monotonic() + 15
+        while core.call("ollama.status")["status"]["state"] != "connected" and time.monotonic() < deadline:
+            time.sleep(0.2)
+        r = core.call("chat.send", {"text": "Renomeie esta conversa para: Planejamento de vídeos de dezembro"})
+        done = core.wait_event("chat.done", lambda d: d["stream_id"] == r["stream_id"], timeout=300)
+        msg = done["message"]
+        assert msg["status"] == "complete", msg["error"]
+        assert msg["function"] == "organization"
+        tools = msg["meta"].get("tools") or []
+        assert any(t["name"] == "renomear_conversa" and t["status"] == "done" for t in tools), tools
+        conv = next(c for c in core.call("conversations.list") if c["id"] == r["conversation_id"])
+        assert "dezembro" in conv["title"].lower()
+        assert core.call("actions.list")[0]["requested_by"] == "ai"
+    finally:
+        core.stop()

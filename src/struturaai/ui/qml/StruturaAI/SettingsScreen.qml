@@ -5,10 +5,14 @@ import QtQuick.Controls.Basic
 Item {
     id: root
     property int page: 0
+    onPageChanged: flick.contentY = 0
     readonly property var pages: [
         { title: "Geral", icon: "sliders" },
         { title: "Aparência", icon: "palette" },
         { title: "Modelos Ollama", icon: "cpu" },
+        { title: "Inteligência artificial", icon: "sparkle" },
+        { title: "Permissões", icon: "shield" },
+        { title: "Histórico de ações", icon: "history" },
         { title: "Backup", icon: "database" },
         { title: "Sobre", icon: "info" }
     ]
@@ -56,18 +60,10 @@ Item {
                 width: Math.min(flick.width - 96, 720)
                 x: 48
                 y: 40
-                sourceComponent: [general, appearance, ollama, backup, about][root.page]
+                onLoaded: flick.contentY = 0
+                sourceComponent: [general, appearance, ollama, aiPage, permissionsPage, activityPage, backup, about][root.page]
             }
         }
-    }
-
-    component PageTitle: ColumnLayout {
-        property string title
-        property string subtitle
-        spacing: 4
-        Layout.bottomMargin: 12
-        Label2 { text: parent.title; font.pixelSize: Theme.fontXl; font.weight: Font.DemiBold }
-        Label2 { text: parent.subtitle; secondary: true; wrapMode: Text.WordWrap; Layout.fillWidth: true }
     }
 
     // ------------------------------------------------------------------ Geral
@@ -326,6 +322,10 @@ Item {
         }
     }
 
+    Component { id: aiPage; SettingsAiPage {} }
+    Component { id: permissionsPage; SettingsPermissionsPage {} }
+    Component { id: activityPage; SettingsActivityPage {} }
+
     // ------------------------------------------------------------------ Backup
     Component {
         id: backup
@@ -395,7 +395,7 @@ Item {
                 fillMode: Image.PreserveAspectFit
                 mipmap: true
             }
-            Label2 { text: "Versão " + App.version + " · Fase 1 (Fundação)"; secondary: true }
+            Label2 { text: "Versão " + App.version + " · Fase 2 (Gerenciador de IA)"; secondary: true }
             Label2 {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap

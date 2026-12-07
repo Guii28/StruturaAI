@@ -84,7 +84,23 @@ Item {
                     Label2 { Layout.alignment: Qt.AlignHCenter; text: "Como posso ajudar?"
                              font.pixelSize: Theme.fontXl; font.weight: Font.DemiBold }
                     Label2 { Layout.alignment: Qt.AlignHCenter; secondary: true
-                             text: Chat.model !== "" ? "Conversando com " + Chat.model : "Escolha um modelo abaixo para começar" }
+                             text: Chat.modelOverride !== "" ? "Conversando com " + Chat.modelOverride
+                           : Chat.function !== "" ? "Função escolhida: " + Chat.functions.find(f => f.code === Chat.function).label
+                           : Ollama.modelNames.length ? "A melhor função é escolhida pela sua mensagem"
+                           : "Instale um modelo no Ollama para começar" }
+                }
+            }
+
+            Repeater {
+                model: Actions.pending
+                ConfirmActionCard {
+                    operation: modelData
+                    Layout.fillWidth: true
+                    Layout.maximumWidth: 820
+                    Layout.alignment: Qt.AlignHCenter
+                    Layout.leftMargin: 28
+                    Layout.rightMargin: 28
+                    Layout.bottomMargin: 10
                 }
             }
 

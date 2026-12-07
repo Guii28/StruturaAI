@@ -38,6 +38,8 @@ def _message_row(row: sqlite3.Row) -> dict[str, Any]:
         "content": row["content"],
         "status": row["status"],
         "model": row["model_used"],
+        "function": row["function_used"],
+        "routed_by": row["routed_by"],
         "token_in": row["token_in"],
         "token_out": row["token_out"],
         "error": row["error"],
@@ -70,11 +72,35 @@ class ConversationRepository:
             self._conn.execute("INSERT INTO conversation(node_id) VALUES (?)", (cid,))
         return self.get(cid)
 
-    def get(self, cid: str) -> dict[str, Any]:
-        row = self._conn.execute(_CONV_SELECT + "WHERE n.id = ? AND n.deleted_at IS NULL", (cid,)).fetchone()
+    def get(self, cid: str, include_deleted: bool = False) -> dict[str, Any]:
+        cond = "" if include_deleted else " AND n.deleted_at IS NULL"
+        row = self._conn.execute(_CONV_SELECT + "WHERE n.id = ?" + cond, (cid,)).fetchone()
         if row is None:
             raise NotFoundError(cid)
         return _conversation_row(row)
+
+    def title_state(self, cid: str) -> dict[str, Any]:
+        row = self._conn.execute("SELECT title, locked_fields FROM node WHERE id=? AND type='conversation'",
+                                 (cid,)).fetchone()
+        if row is None:
+            raise NotFoundError(cid)
+        return {"title": row["title"], "locked_fields": row["locked_fields"]}
+
+    def restore_title_state(self, cid: str, state: dict[str, Any]) -> dict[str, Any]:
+        with transaction(self._conn):
+            self._conn.execute("UPDATE node SET title=?, locked_fields=?, updated_at=? WHERE id=?",
+                               (state["title"], state["locked_fields"], utc_now_iso(), cid))
+        return self.get(cid)
+
+    def restore(self, cid: str) -> dict[str, Any]:
+        """Desfaz a exclusão (lógica) de uma conversa."""
+        with transaction(self._conn):
+            cur = self._conn.execute(
+                "UPDATE node SET deleted_at=NULL, updated_at=? WHERE id=? AND type='conversation'",
+                (utc_now_iso(), cid))
+            if cur.rowcount == 0:
+                raise NotFoundError(cid)
+        return self.get(cid)
 
     def list(self, limit: int = 200) -> list[dict[str, Any]]:
         rows = self._conn.execute(
@@ -137,7 +163,8 @@ class ConversationRepository:
         return self.get_message(mid)
 
     def update_message(self, mid: str, **fields: Any) -> dict[str, Any]:
-        allowed = {"content", "status", "model_used", "token_in", "token_out", "error", "meta"}
+        allowed = {"content", "status", "model_used", "function_used", "routed_by", "token_in", "token_out",
+                   "error", "meta"}
         sets, values = [], []
         for k, v in fields.items():
             if k not in allowed:
@@ -171,12 +198,13 @@ class ConversationRepository:
         return cur.rowcount
 
     def search(self, query: str, limit: int = 20) -> list[dict[str, Any]]:
+        """Busca textual (sem acento) nas mensagens das conversas não excluídas."""
         terms = [t for t in query.replace('"', " ").split() if t]
         if not terms:
             return []
         fts_query = " ".join(f'"{t}"*' for t in terms)
         rows = self._conn.execute(
-            "SELECT m.*, snippet(fts_message, 0, '[', ']', '…', 12) AS snip FROM fts_message "
+            "SELECT m.*, n.title AS conv_title, snippet(fts_message, 0, '[', ']', '…', 12) AS snip FROM fts_message "
             "JOIN message m ON m.rowid = fts_message.rowid "
             "JOIN node n ON n.id = m.conversation_id AND n.deleted_at IS NULL "
             "WHERE fts_message MATCH ? ORDER BY rank LIMIT ?", (fts_query, limit))
@@ -184,5 +212,6 @@ class ConversationRepository:
         for r in rows:
             d = _message_row(r)
             d["snippet"] = r["snip"]
+            d["conversation_title"] = r["conv_title"]
             out.append(d)
         return out

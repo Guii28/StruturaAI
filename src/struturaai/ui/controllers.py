@@ -10,6 +10,8 @@ from PySide6.QtCore import Property, QObject, QUrl, Signal, Slot
 from PySide6.QtGui import QDesktopServices, QGuiApplication
 
 from struturaai import __version__
+from struturaai.core.ai.functions import FUNCTIONS
+from struturaai.core.ai.functions import label as function_label
 from struturaai.ui.core_link import CoreLink
 from struturaai.ui.listmodel import DictListModel
 
@@ -232,6 +234,7 @@ class ChatController(QObject):
     currentChanged = Signal()
     streamingChanged = Signal()
     modelChanged = Signal()
+    functionChanged = Signal()
     scrollToEnd = Signal()
 
     def __init__(self, link: CoreLink, app: AppController, ollama: OllamaController) -> None:
@@ -243,10 +246,11 @@ class ChatController(QObject):
             ["id", "title", "pinned", "created_at", "updated_at", "last_message_at", "message_count"])
         self.messages = DictListModel(
             ["id", "role", "content", "status", "model_name", "token_in", "token_out", "error", "thinking",
-             "created_at"])
+             "created_at", "function", "function_label", "routed_by", "tools", "fallback_reason", "route_reason"])
         self._current = ""
         self._stream_id = ""
         self._model_override = ""
+        self._function = ""
         self._pending_text = ""
         link.ready.connect(self._load)
         link.event.connect(self._on_event)
@@ -277,14 +281,30 @@ class ChatController(QObject):
 
     @Property(str, notify=modelChanged)
     def model(self) -> str:
-        """Modelo desta conversa: escolha manual > padrão das configurações."""
+        """Modelo para exibição: escolha manual > modelo padrão (cada função pode usar outro)."""
         if self._model_override:
             return self._model_override
         return self._app.settings.get("ollama.default_model", "") if self._app.settings else ""
 
+    @Property(str, notify=modelChanged)
+    def modelOverride(self) -> str:
+        """Modelo escolhido manualmente na conversa ('' = o modelo configurado para cada função)."""
+        return self._model_override
+
     @Property(bool, notify=modelChanged)
     def modelAvailable(self) -> bool:
-        return bool(self.model) and self.model in self._ollama.modelNames
+        if self._model_override:
+            return self._model_override in self._ollama.modelNames
+        return len(self._ollama.modelNames) > 0
+
+    @Property(str, notify=functionChanged)
+    def function(self) -> str:
+        """Função escolhida manualmente ('' = escolha automática pela intenção)."""
+        return self._function
+
+    @Property("QVariantList", constant=True)
+    def functions(self) -> list:
+        return [{"code": f.code, "label": f.label, "description": f.description} for f in FUNCTIONS]
 
     # ------------------------------------------------------------------ eventos do Core
     def _load(self) -> None:
@@ -328,6 +348,20 @@ class ChatController(QObject):
                     "thinking": (m.get("thinking") or "") + data["thinking"],
                 })
                 self.scrollToEnd.emit()
+        elif name == "chat.routed":
+            self.messages.update(data["message_id"], {
+                "function": data["function"], "function_label": data["function_label"],
+                "routed_by": data["routed_by"], "model_name": data["model"],
+                "fallback_reason": data.get("fallback_reason") or "",
+            })
+        elif name == "chat.tool":
+            m = self.messages.get(data["message_id"])
+            if m is not None:
+                tools = [t for t in (m.get("tools") or []) if t.get("status") != "running"]
+                entry = {k: data.get(k) for k in ("name", "label", "status", "operation_id", "error")}
+                entry["label"] = entry["label"] or "Usando ferramenta…"
+                self.messages.update(data["message_id"], {"tools": tools + [entry]})
+                self.scrollToEnd.emit()
         elif name == "chat.done":
             msg = self._flatten(data["message"])
             if not self.messages.update(msg["id"], msg):
@@ -344,6 +378,13 @@ class ChatController(QObject):
         out = dict(m)
         out["thinking"] = (m.get("meta") or {}).get("thinking", "")
         out["model_name"] = m.get("model") or ""  # "model" é palavra reservada nos delegates do QML
+        meta = m.get("meta") or {}
+        out["function"] = m.get("function") or ""
+        out["function_label"] = function_label(m.get("function"))
+        out["routed_by"] = m.get("routed_by") or ""
+        out["tools"] = meta.get("tools") or []
+        out["fallback_reason"] = (meta.get("fallback") or {}).get("reason", "")
+        out["route_reason"] = (meta.get("route") or {}).get("reason", "")
         return out
 
     # ------------------------------------------------------------------ ações
@@ -374,15 +415,24 @@ class ChatController(QObject):
 
     @Slot(str)
     def setModel(self, model: str) -> None:
-        self._model_override = "" if model == self._app.settings.get("ollama.default_model") else model
+        self._model_override = model
         self.modelChanged.emit()
+
+    @Slot(str)
+    def setFunction(self, code: str) -> None:
+        self._function = code
+        self.functionChanged.emit()
 
     @Slot(str, result=bool)
     def send(self, text: str) -> bool:
         text = text.strip()
         if not text or self._stream_id:
             return False
-        params = {"text": text, "model": self.model}
+        params: dict[str, Any] = {"text": text}
+        if self._model_override:
+            params["model"] = self._model_override
+        if self._function:
+            params["function"] = self._function
         if self._current:
             params["conversation_id"] = self._current
 

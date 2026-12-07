@@ -6,5 +6,6 @@
 | [01-MODELO-DE-DADOS.md](01-MODELO-DE-DADOS.md) | Entidades, relações, tabelas, índices de busca, auditoria |
 | [02-IDENTIDADE-VISUAL-LOGOS.md](02-IDENTIDADE-VISUAL-LOGOS.md) | Inventário dos logotipos, paleta, uso por aplicação, formatos faltantes |
 | [03-FASE-1-ENTREGA.md](03-FASE-1-ENTREGA.md) | O que a Fase 1 entregou, decisões, testes e limitações |
+| [04-FASE-2-ENTREGA.md](04-FASE-2-ENTREGA.md) | Gerenciador de IA: funções, reserva, roteador, ferramentas, permissões |
 
-Status: FASE 0 aprovada · FASE 1 concluída · FASE 2 aguardando aprovação.
+Status: FASES 0 a 2 concluídas · FASE 3 em andamento.

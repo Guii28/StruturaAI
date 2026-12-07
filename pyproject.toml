@@ -8,6 +8,7 @@ dependencies = [
     "httpx>=0.28",
     "pydantic>=2.11",
     "orjson>=3.10",
+    "tzlocal>=5.4.5",
 ]
 
 [dependency-groups]

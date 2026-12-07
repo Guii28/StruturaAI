@@ -20,6 +20,12 @@ class FakeOllama:
         self.word_delay = 0.01
         self.requests: list[dict[str, Any]] = []
         self.fail_chat_with: str | None = None
+        self.fail_models: set[str] = set()          # modelos que falham ao carregar (testa a reserva)
+        self.tool_models: set[str] = set()          # modelos com capacidade de ferramentas
+        self.tool_calls_queue: list[dict[str, Any]] = []  # chamadas de ferramenta a devolver, em ordem
+        self.route_function = "assistant"           # resposta do roteador (saída estruturada)
+        self.route_confidence = 0.9
+        self.route_map: dict[str, str] = {}          # trecho da mensagem -> função
         self._server: ThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
         self.port = 0
@@ -63,7 +69,7 @@ class FakeOllama:
                 elif self.path == "/api/tags":
                     self._json(200, {"models": [
                         {"name": m, "model": m, "size": 2_000_000_000, "modified_at": "2026-12-01T00:00:00Z",
-                         "digest": "sha256:" + str(abs(hash(m))),
+                         "digest": "sha256:" + str(abs(hash((m, m in fake.tool_models)))),
                          "details": {"family": m.split(":")[0], "parameter_size": "3B",
                                      "quantization_level": "Q4_K_M"}} for m in fake.models]})
                 elif self.path == "/api/ps":
@@ -82,6 +88,8 @@ class FakeOllama:
                     if model not in fake.models:
                         return self._json(404, {"error": f"model '{model}' not found"})
                     caps = ["embedding"] if "embed" in model else ["completion"]
+                    if model in fake.tool_models:
+                        caps.append("tools")
                     return self._json(200, {"capabilities": caps,
                                             "model_info": {"llama.context_length": 131072},
                                             "details": {"family": "llama"}})
@@ -91,7 +99,24 @@ class FakeOllama:
                 if self.path == "/api/chat":
                     if model not in fake.models:
                         return self._json(404, {"error": f"model '{model}' not found, try pulling it first"})
+                    if model in fake.fail_models:
+                        return self._json(500, {"error": "model requires more system memory than is available"})
                     fake.loaded.add(model)
+                    if payload.get("stream") is False:
+                        return self._json(200, fake._single_reply(payload))
+                    if payload.get("tools") and fake.tool_calls_queue:
+                        call = fake.tool_calls_queue.pop(0)
+                        self.send_response(200)
+                        self.send_header("Content-Type", "application/x-ndjson")
+                        self.send_header("Transfer-Encoding", "chunked")
+                        self.end_headers()
+                        self._chunk({"model": model, "message": {"role": "assistant", "content": "",
+                                     "tool_calls": [{"function": call}]}, "done": False})
+                        self._chunk({"model": model, "message": {"role": "assistant", "content": ""},
+                                     "done": True, "done_reason": "stop", "prompt_eval_count": 10,
+                                     "eval_count": 5})
+                        self.wfile.write(b"0\r\n\r\n")
+                        return None
                     self.send_response(200)
                     self.send_header("Content-Type", "application/x-ndjson")
                     self.send_header("Transfer-Encoding", "chunked")
@@ -124,6 +149,16 @@ class FakeOllama:
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
         self._thread.start()
         return self
+
+    def _single_reply(self, payload: dict[str, Any]) -> dict[str, Any]:
+        if payload.get("format"):
+            text = payload["messages"][-1]["content"]
+            func = next((f for k, f in self.route_map.items() if k in text), self.route_function)
+            content = json.dumps({"funcao": func, "intencao": "teste", "confianca": self.route_confidence})
+        else:
+            content = "".join(self.reply_words)
+        return {"model": payload.get("model"), "message": {"role": "assistant", "content": content},
+                "done": True, "done_reason": "stop", "prompt_eval_count": 20, "eval_count": 5}
 
     def stop(self) -> None:
         if self._server:

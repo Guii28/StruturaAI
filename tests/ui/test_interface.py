@@ -103,3 +103,69 @@ def test_core_reinicia_sozinho_e_dados_continuam(runtime, qtbot):
     runtime.chat.open(cid)
     qtbot.waitUntil(lambda: runtime.chat.messages.count >= 4, timeout=10000)
     assert runtime.chat.messages.items[0]["content"] == "Olá, StruturaAI"
+
+
+# ---------------------------------------------------------------------- Fase 2
+def _settings_screen(rt):
+    from PySide6.QtQuick import QQuickItem
+
+    return next(o for o in rt.window().findChildren(QQuickItem) if o.property("pages") is not None)
+
+
+def test_paginas_do_gerenciador_de_ia(runtime, qtbot):
+    qtbot.waitUntil(lambda: len(runtime.ai.functions) == 8, timeout=10000)
+    qtbot.waitUntil(lambda: len(runtime.permissions.items) > 10, timeout=10000)
+    win = runtime.window()
+    win.setProperty("section", 10)
+    qtbot.wait(100)
+    screen = _settings_screen(runtime)
+    for page in range(8):
+        screen.setProperty("page", page)
+        qtbot.wait(120)
+    runtime.ai.updateProfile("writing", {"model": "llama3.2:3b"})
+    qtbot.waitUntil(lambda: next(f for f in runtime.ai.functions if f["function"] == "writing")
+                    ["profile"]["model"] == "llama3.2:3b", timeout=5000)
+    runtime.permissions.setMode("excluir_dados", "confirm")
+    win.setProperty("section", 1)
+    assert not qml_errors(runtime), qml_errors(runtime)
+
+
+def test_funcao_escolhida_na_conversa(runtime, qtbot):
+    runtime.chat.setModel("")
+    runtime.chat.setFunction("writing")
+    runtime.chat.newConversation()
+    assert runtime.chat.send("Escreva um convite curto")
+    msgs = runtime.chat.messages
+    qtbot.waitUntil(lambda: msgs.count == 2 and msgs.items[1]["status"] == "complete", timeout=10000)
+    assert msgs.items[1]["function_label"] == "Escrita"
+    assert msgs.items[1]["model_name"] == "llama3.2:3b"
+    assert msgs.items[1]["routed_by"] == "manual"
+    runtime.chat.setFunction("")
+    assert not qml_errors(runtime), qml_errors(runtime)
+
+
+def test_confirmacao_de_acao_e_desfazer(runtime, qtbot):
+    fake = runtime.fake
+    fake.tool_models = {"qwen3:4b"}
+    runtime.ollama.refresh()
+    qtbot.waitUntil(lambda: any("tools" in (m.get("capabilities") or []) for m in runtime.ollama.models),
+                    timeout=10000)
+    target = runtime.chat.currentId          # conversa "Escreva um convite curto"
+    total = runtime.chat.conversations.count
+    runtime.chat.newConversation()
+    fake.tool_calls_queue = [{"name": "excluir_conversa", "arguments": {"conversa_id": target}}]
+    assert runtime.chat.send("Apague a conversa do convite")
+    qtbot.waitUntil(lambda: len(runtime.actions.pending) == 1, timeout=10000)
+    assert "Excluir a conversa" in runtime.actions.pending[0]["label"]
+    qtbot.wait(150)  # cartão de confirmação desenhado
+    runtime.actions.decide(runtime.actions.pending[0]["id"], True)
+    msgs = runtime.chat.messages
+    qtbot.waitUntil(lambda: msgs.count == 2 and msgs.items[1]["status"] == "complete", timeout=10000)
+    assert msgs.items[1]["tools"][0]["status"] == "done"
+    qtbot.waitUntil(lambda: runtime.chat.conversations.get(target) is None, timeout=5000)
+    assert runtime.chat.conversations.count == total  # -1 excluída, +1 nova
+    qtbot.waitUntil(lambda: runtime.actions.items and runtime.actions.items[0]["can_undo"], timeout=5000)
+    runtime.actions.undo(runtime.actions.items[0]["id"])
+    qtbot.waitUntil(lambda: runtime.chat.conversations.get(target) is not None, timeout=5000)
+    fake.tool_models = set()
+    assert not qml_errors(runtime), qml_errors(runtime)

@@ -2,7 +2,7 @@
 
 Segundo cérebro local para Windows 11: conversas com modelos do Ollama, memória, setores, tarefas, calendário, conteúdo e documentos — tudo rodando no seu computador.
 
-Status: **Fase 1 concluída** (estrutura desktop, identidade visual, navegação, configurações, banco de dados, integração com o Ollama, detecção de modelos e conversas). As próximas fases estão em [docs/00-PLANO-TECNICO-FASE-0.md](docs/00-PLANO-TECNICO-FASE-0.md).
+Status: **Fase 2 concluída** (estrutura desktop, identidade visual, navegação, configurações, banco de dados, integração com o Ollama, detecção de modelos e conversas). As próximas fases estão em [docs/00-PLANO-TECNICO-FASE-0.md](docs/00-PLANO-TECNICO-FASE-0.md).
 
 ## Abrir o app (desenvolvimento)
 

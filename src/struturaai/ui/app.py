@@ -15,6 +15,7 @@ from PySide6.QtQuick import QQuickWindow
 from struturaai import APP_NAME, __version__
 from struturaai.shared.logging_setup import setup_logging
 from struturaai.shared.paths import DataPaths, package_dir
+from struturaai.ui.ai_controllers import ActionsController, AiController, PermissionsController
 from struturaai.ui.controllers import AppController, BackupController, ChatController, OllamaController
 from struturaai.ui.core_link import CoreLink
 from struturaai.ui.platform_win import set_app_user_model_id, set_dark_title_bar
@@ -67,16 +68,15 @@ class Shell(QObject):
 class UiRuntime:
     """Tudo o que a interface cria (usado pelo main e pelos testes de interface)."""
 
-    def __init__(self, app, engine, link, app_ctrl, ollama, chat, backups, shell, instance_server) -> None:
+    def __init__(self, app, engine, link, shell, instance_server, **controllers) -> None:
         self.app = app
         self.engine = engine
         self.link = link
-        self.app_ctrl = app_ctrl
-        self.ollama = ollama
-        self.chat = chat
-        self.backups = backups
         self.shell = shell
         self.instance_server = instance_server
+        self.controllers = controllers
+        for name, ctrl in controllers.items():  # app_ctrl, ollama, chat, backups, ai, ...
+            setattr(self, name, ctrl)
 
     def window(self) -> QQuickWindow | None:
         return self.shell.window()
@@ -115,15 +115,21 @@ def build(argv: list[str], data_dir: Path | None = None, single_instance: bool =
     ollama = OllamaController(link, app_ctrl)
     chat = ChatController(link, app_ctrl, ollama)
     backups = BackupController(link, app_ctrl)
+    controllers = {
+        "app_ctrl": app_ctrl, "ollama": ollama, "chat": chat, "backups": backups,
+        "ai": AiController(link, app_ctrl),
+        "permissions": PermissionsController(link, app_ctrl),
+        "actions": ActionsController(link, app_ctrl),
+    }
+    qml_names = {"app_ctrl": "App", "ollama": "Ollama", "chat": "Chat", "backups": "Backups", "ai": "Ai",
+                 "permissions": "Permissions", "actions": "Actions"}
 
     engine = QQmlApplicationEngine()
     engine.addImportPath(str(UI_DIR / "qml"))
     ctx = engine.rootContext()
-    ctx.setContextProperty("App", app_ctrl)
     ctx.setContextProperty("Core", link)
-    ctx.setContextProperty("Ollama", ollama)
-    ctx.setContextProperty("Chat", chat)
-    ctx.setContextProperty("Backups", backups)
+    for key, ctrl in controllers.items():
+        ctx.setContextProperty(qml_names[key], ctrl)
     ctx.setContextProperty("AssetsUrl", QUrl.fromLocalFile(str(ASSETS)).toString())
     engine.load(QUrl.fromLocalFile(str(UI_DIR / "qml" / "StruturaAI" / "Main.qml")))
     if not engine.rootObjects():
@@ -134,7 +140,7 @@ def build(argv: list[str], data_dir: Path | None = None, single_instance: bool =
         instance_server.newConnection.connect(shell.raise_window)
     link.start()
     app.aboutToQuit.connect(link.shutdown)
-    return UiRuntime(app, engine, link, app_ctrl, ollama, chat, backups, shell, instance_server)
+    return UiRuntime(app, engine, link, shell, instance_server, **controllers)
 
 
 def main(argv: list[str] | None = None, data_dir: Path | None = None) -> int:

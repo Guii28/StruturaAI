@@ -1,0 +1,40 @@
+{"text": "Me explica a diferença entre juros simples e compostos", "expected": ["assistant", "analysis"]}
+{"text": "Qual a capital da Austrália?", "expected": ["assistant", "research"]}
+{"text": "Estou meio desanimado hoje, me dá uma força", "expected": ["assistant"]}
+{"text": "Como funciona a fotossíntese?", "expected": ["assistant"]}
+{"text": "Me conta uma curiosidade sobre o espaço", "expected": ["assistant"]}
+{"text": "Adicione uma tarefa para finalizar o vídeo da California Garden até quinta", "expected": ["organization"]}
+{"text": "Anote que preciso ligar para o cliente amanhã", "expected": ["organization"]}
+{"text": "Marque uma reunião com o Deivis na sexta às 15h", "expected": ["organization"]}
+{"text": "Conclua a tarefa de enviar a proposta", "expected": ["organization"]}
+{"text": "Renomeie esta conversa para Planejamento de dezembro", "expected": ["organization"]}
+{"text": "Crie um espaço para o novo cliente Padaria Pão Quente", "expected": ["organization"]}
+{"text": "Divida esse projeto em cinco etapas", "expected": ["organization", "analysis"]}
+{"text": "O que eu tenho para resolver com o Deivis?", "expected": ["memory", "organization"]}
+{"text": "Você lembra o que o cliente pediu na última reunião?", "expected": ["memory"]}
+{"text": "Qual é o telefone da Ana da contabilidade?", "expected": ["memory"]}
+{"text": "Como o Deivis prefere receber as propostas?", "expected": ["memory"]}
+{"text": "O que combinamos sobre o orçamento da California Garden?", "expected": ["memory"]}
+{"text": "Leia esse contrato e me diga as cláusulas de multa", "expected": ["documents"]}
+{"text": "Compare os dois PDFs de proposta que te mandei", "expected": ["documents", "analysis"]}
+{"text": "Extraia as datas e valores dessa planilha", "expected": ["documents"]}
+{"text": "Encontre aquele PDF que eu li semana passada", "expected": ["documents", "memory"]}
+{"text": "Analise se vale a pena contratar mais um editor de vídeo", "expected": ["analysis"]}
+{"text": "Quais os prós e contras de abrir uma filial em Curitiba?", "expected": ["analysis"]}
+{"text": "Esse orçamento de 12 mil por mês compensa pro meu faturamento de 40 mil?", "expected": ["analysis"]}
+{"text": "Avalie a estratégia de conteúdo que te passei e diga o que melhorar", "expected": ["analysis", "writing"]}
+{"text": "Resuma nossa conversa em tópicos", "expected": ["summaries"]}
+{"text": "Faça um resumo desse texto em três frases", "expected": ["summaries"]}
+{"text": "Me dá os pontos principais da reunião de ontem", "expected": ["summaries", "memory"]}
+{"text": "Crie uma ata dessa reunião", "expected": ["summaries", "writing"]}
+{"text": "Escreva uma mensagem comercial para oferecer gravação de vídeos para restaurantes", "expected": ["writing"]}
+{"text": "Redija um e-mail educado cobrando o pagamento atrasado", "expected": ["writing"]}
+{"text": "Corrija os erros de português deste parágrafo", "expected": ["writing"]}
+{"text": "Faça uma legenda para o post do Instagram do lançamento", "expected": ["writing"]}
+{"text": "Crie um roteiro de 60 segundos para um reels de imobiliária", "expected": ["writing"]}
+{"text": "Deixa esse texto mais formal", "expected": ["writing"]}
+{"text": "Pesquise as últimas novidades sobre inteligência artificial", "expected": ["research"]}
+{"text": "Encontre informações sobre a empresa Tramontina", "expected": ["research"]}
+{"text": "Compare o Notion e o Obsidian para organização pessoal", "expected": ["research", "analysis"]}
+{"text": "Qual o preço atual do dólar?", "expected": ["research"]}
+{"text": "Quais são as tendências de marketing digital para o ano que vem?", "expected": ["research", "analysis"]}

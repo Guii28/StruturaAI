@@ -56,16 +56,28 @@ Rectangle {
             spacing: 8
 
             AppComboBox {
-                id: modelBox
-                Layout.preferredWidth: 240
+                id: functionBox
+                Layout.preferredWidth: 190
                 implicitHeight: 32
-                model: Ollama.modelNames
-                placeholder: Ollama.modelNames.length ? "Escolha um modelo" : "Nenhum modelo"
-                currentIndex: Ollama.modelNames.indexOf(Chat.model)
-                onActivated: (i) => Chat.setModel(Ollama.modelNames[i])
+                readonly property var codes: [""].concat(Chat.functions.map(f => f.code))
+                model: ["Automático"].concat(Chat.functions.map(f => f.label))
+                currentIndex: Math.max(0, codes.indexOf(Chat.function))
+                onActivated: (i) => Chat.setFunction(codes[i])
                 ToolTip.visible: hovered
                 ToolTip.delay: 600
-                ToolTip.text: "Modelo usado nesta conversa. Trocar de modelo mantém todo o histórico."
+                ToolTip.text: "Função da IA. Automático escolhe pela intenção da mensagem; cada função usa o modelo definido no Gerenciador de Inteligência."
+            }
+            AppComboBox {
+                id: modelBox
+                Layout.preferredWidth: 210
+                implicitHeight: 32
+                readonly property var names: [""].concat(Ollama.modelNames)
+                model: ["Modelo da função"].concat(Ollama.modelNames)
+                currentIndex: Math.max(0, names.indexOf(Chat.modelOverride))
+                onActivated: (i) => Chat.setModel(names[i])
+                ToolTip.visible: hovered
+                ToolTip.delay: 600
+                ToolTip.text: "Forçar um modelo nesta conversa. Trocar de modelo mantém todo o histórico."
             }
             Item { Layout.fillWidth: true }
             Label2 {

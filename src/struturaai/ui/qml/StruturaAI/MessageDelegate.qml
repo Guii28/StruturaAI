@@ -10,6 +10,7 @@ Item {
     implicitHeight: isUser ? userBubble.height : assistantRow.implicitHeight
     height: implicitHeight
     property bool hovered: hover.hovered
+    readonly property var toolList: model.tools || []
     HoverHandler { id: hover }
 
     // Mensagem do usuário
@@ -90,9 +91,58 @@ Item {
                 Rectangle { width: 2; height: parent.height; color: Theme.border }
             }
 
+            // Roteamento: qual função vai responder
+            Label2 {
+                visible: root.isStreaming && (model.model_name || "") === ""
+                text: "Escolhendo a melhor função…"
+                muted: true
+                font.pixelSize: Theme.fontSm
+            }
+
+            // Ferramentas usadas pela IA nesta resposta
+            Flow {
+                Layout.fillWidth: true
+                visible: (model.tools || []).length > 0
+                spacing: 6
+                Repeater {
+                    model: root.isUser ? [] : root.toolList
+                    Rectangle {
+                        readonly property string st: modelData.status || ""
+                        height: 26
+                        width: chipRow.implicitWidth + 18
+                        radius: 13
+                        color: st === "done" ? Theme.selected : st === "running" ? Theme.hover : Theme.accentSoft
+                        Row {
+                            id: chipRow
+                            anchors.centerIn: parent
+                            spacing: 6
+                            Icon {
+                                anchors.verticalCenter: parent.verticalCenter
+                                size: 13
+                                name: st === "done" ? "check" : st === "running" ? "tool"
+                                      : st === "blocked" ? "block" : st === "denied" ? "close" : "alert"
+                                color: st === "done" || st === "running" ? Theme.textSecondary : Theme.accent
+                            }
+                            Label2 {
+                                anchors.verticalCenter: parent.verticalCenter
+                                font.pixelSize: Theme.fontXs
+                                secondary: true
+                                text: (modelData.label || modelData.name)
+                                      + (st === "blocked" ? " · bloqueada" : st === "denied" ? " · não autorizada"
+                                         : st === "failed" || st === "invalid" ? " · falhou" : "")
+                            }
+                        }
+                        ToolTip.visible: chipHover.hovered && (modelData.error || "") !== ""
+                        ToolTip.text: modelData.error || ""
+                        HoverHandler { id: chipHover }
+                    }
+                }
+            }
+
             // Indicador de espera
             Row {
-                visible: root.isStreaming && model.content === "" && (model.thinking || "") === ""
+                visible: root.isStreaming && (model.model_name || "") !== "" && model.content === ""
+                         && (model.thinking || "") === ""
                 spacing: 5
                 Layout.topMargin: 8
                 Repeater {
@@ -132,10 +182,23 @@ Item {
                 Layout.topMargin: 2
                 visible: !root.isStreaming
                 Label2 {
-                    text: (model.model_name || "")
-                          + (model.token_out ? " · " + model.token_out + " tokens" : "")
+                    text: [model.function_label || "", model.model_name || "",
+                           model.routed_by === "auto" ? "escolha automática" : "",
+                           model.token_out ? model.token_out + " tokens" : ""].filter(x => x).join(" · ")
                     muted: true
                     font.pixelSize: Theme.fontXs
+                    HoverHandler { id: footHover }
+                    ToolTip.visible: footHover.hovered && (model.route_reason || "") !== ""
+                    ToolTip.text: model.route_reason || ""
+                }
+                Label2 {
+                    visible: (model.fallback_reason || "") !== ""
+                    text: "Modelo de reserva"
+                    font.pixelSize: Theme.fontXs
+                    color: Theme.accent
+                    HoverHandler { id: fbHover }
+                    ToolTip.visible: fbHover.hovered
+                    ToolTip.text: model.fallback_reason || ""
                 }
                 Label2 {
                     visible: model.status === "cancelled"

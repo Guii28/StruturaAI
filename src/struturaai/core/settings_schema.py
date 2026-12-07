@@ -30,6 +30,11 @@ class AppSettings(BaseModel):
         "de forma clara e objetiva.",
         max_length=8000,
     )
+    # Gerenciador de Inteligência
+    ai_fallback_model: str = ""               # reserva geral, usada quando o modelo de uma função falha
+    ai_auto_routing: bool = True              # escolher a função pela intenção da mensagem
+    ai_router_min_confidence: float = Field(0.5, ge=0.0, le=1.0)
+    ai_tools_enabled: bool = True             # permitir que a IA use as ferramentas internas
     # Backup
     backup_auto_enabled: bool = True
     backup_auto_keep: int = Field(7, ge=1, le=90)

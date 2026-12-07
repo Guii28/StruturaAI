@@ -1,7 +1,8 @@
 """Cliente HTTP assíncrono da API do Ollama.
 
-Endpoints usados: /api/version, /api/tags, /api/ps, /api/show, /api/chat (streaming NDJSON)
-e /api/generate (apenas para descarregar um modelo da memória com keep_alive=0).
+Endpoints usados: /api/version, /api/tags, /api/ps, /api/show, /api/chat (streaming NDJSON ou
+resposta única, com ferramentas e saída estruturada por JSON Schema) e /api/generate (apenas para
+descarregar um modelo da memória com keep_alive=0).
 """
 
 from __future__ import annotations
@@ -58,6 +59,7 @@ class ChatChunk:
     done_reason: str | None = None
     prompt_tokens: int | None = None
     output_tokens: int | None = None
+    tool_calls: list[dict[str, Any]] = field(default_factory=list)
     raw: dict[str, Any] = field(default_factory=dict)
 
 
@@ -136,16 +138,30 @@ class OllamaClient:
     async def unload(self, model: str) -> None:
         await self._request("POST", "/api/generate", json={"model": model, "keep_alive": 0}, timeout=30.0)
 
-    async def chat_stream(self, model: str, messages: list[dict[str, str]], *,
+    async def chat(self, model: str, messages: list[dict[str, Any]], *,
+                   format: dict[str, Any] | str | None = None, options: dict[str, Any] | None = None,
+                   think: bool | None = None, keep_alive: str | int | None = None,
+                   timeout: float | None = None) -> dict[str, Any]:
+        """Resposta única (sem streaming). Usada pelo roteador, testes de função e extrações."""
+        payload = _chat_payload(model, messages, False, options, keep_alive, None, think, format)
+        data = await self._request("POST", "/api/chat", json=payload, timeout=timeout)
+        msg = data.get("message") or {}
+        return {
+            "content": msg.get("content", "") or "",
+            "thinking": msg.get("thinking", "") or "",
+            "tool_calls": msg.get("tool_calls") or [],
+            "prompt_tokens": data.get("prompt_eval_count"),
+            "output_tokens": data.get("eval_count"),
+        }
+
+    async def chat_stream(self, model: str, messages: list[dict[str, Any]], *,
                           options: dict[str, Any] | None = None,
-                          keep_alive: str | int | None = None) -> AsyncIterator[ChatChunk]:
+                          keep_alive: str | int | None = None,
+                          tools: list[dict[str, Any]] | None = None,
+                          think: bool | None = None) -> AsyncIterator[ChatChunk]:
         """Gera os pedaços da resposta. Cancelar a tarefa que consome o iterador fecha a conexão,
         e o Ollama interrompe a geração."""
-        payload: dict[str, Any] = {"model": model, "messages": messages, "stream": True}
-        if options:
-            payload["options"] = options
-        if keep_alive is not None:
-            payload["keep_alive"] = keep_alive
+        payload = _chat_payload(model, messages, True, options, keep_alive, tools, think, None)
         try:
             async with self._client.stream("POST", "/api/chat", json=payload) as resp:
                 if resp.status_code >= 400:
@@ -165,6 +181,7 @@ class OllamaClient:
                         done_reason=data.get("done_reason"),
                         prompt_tokens=data.get("prompt_eval_count"),
                         output_tokens=data.get("eval_count"),
+                        tool_calls=msg.get("tool_calls") or [],
                         raw=data,
                     )
         except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
@@ -173,6 +190,23 @@ class OllamaClient:
             raise OllamaError("O modelo demorou demais para responder (tempo limite excedido)") from exc
         except httpx.RemoteProtocolError as exc:
             raise OllamaUnavailable("A conexão com o Ollama caiu durante a resposta") from exc
+
+
+def _chat_payload(model: str, messages: list[dict[str, Any]], stream: bool, options: dict[str, Any] | None,
+                  keep_alive: str | int | None, tools: list[dict[str, Any]] | None, think: bool | None,
+                  fmt: dict[str, Any] | str | None) -> dict[str, Any]:
+    payload: dict[str, Any] = {"model": model, "messages": messages, "stream": stream}
+    if options:
+        payload["options"] = options
+    if keep_alive is not None:
+        payload["keep_alive"] = keep_alive
+    if tools:
+        payload["tools"] = tools
+    if think is not None:
+        payload["think"] = think
+    if fmt is not None:
+        payload["format"] = fmt
+    return payload
 
 
 def _error_message(status: int, body: bytes) -> str:

@@ -10,13 +10,20 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from struturaai import __version__
+from struturaai.core.ai.permissions import PermissionService
+from struturaai.core.ai.router import Router
+from struturaai.core.ai.tools import conversation_tools, system_tools
+from struturaai.core.ai.tools.base import ToolContext, ToolError, ToolExecutor, ToolRegistry
 from struturaai.core.db.backup import BackupError, create_backup, list_backups, rotate_backups
 from struturaai.core.db.connection import open_database
 from struturaai.core.db.migrate import current_version, migrate
 from struturaai.core.events import EventBus
+from struturaai.core.repositories.ai_profiles import AiProfileRepository
 from struturaai.core.repositories.conversations import ConversationRepository, NotFoundError
+from struturaai.core.repositories.operations import OperationRepository
 from struturaai.core.repositories.settings import SettingsRepository
 from struturaai.core.rpc import RpcServer
+from struturaai.core.services.ai_manager import AiManager
 from struturaai.core.services.chat_service import ChatService
 from struturaai.core.services.ollama_service import OllamaService
 from struturaai.shared.ipc import protocol as p
@@ -56,9 +63,21 @@ class CoreApp:
         fixed = self.conversations.mark_interrupted_streams()
         if fixed:
             log.info("%d respostas interrompidas por queda foram marcadas como canceladas", fixed)
+        self.operations = OperationRepository(self.db)
+        expired = self.operations.expire_pending()
+        if expired:
+            log.info("%d confirmações pendentes expiraram (reinício)", expired)
         cfg = self.settings.get_all()
         self.ollama = OllamaService(self.bus, cfg["ollama.base_url"], cfg["ollama.request_timeout_s"])
-        self.chat = ChatService(self.bus, self.conversations, self.settings, self.ollama)
+        self.ai = AiManager(AiProfileRepository(self.db), self.settings, self.ollama)
+        self.permissions = PermissionService(self.db)
+        self.tools = ToolRegistry()
+        self.executor = ToolExecutor(self.tools, self.permissions, self.operations, self.bus)
+        self.router = Router(self.ai, self.settings)
+        self.chat = ChatService(self.bus, self.conversations, self.settings, self.ollama, self.ai,
+                                self.router, self.executor)
+        conversation_tools.register(self.tools, self.conversations, self.bus, self.chat.is_streaming)
+        system_tools.register(self.tools, self.ai, self.ollama)
 
         self.server = RpcServer(self.pipe, self.authkey, loop, self.bus)
         self._register_handlers()
@@ -122,6 +141,18 @@ class CoreApp:
         r("conversations.search", self._conv_search)
         r("chat.send", self.chat.send)
         r("chat.cancel", self.chat.cancel)
+        r("ai.functions", self._ai_functions)
+        r("ai.profile.update", self._ai_profile_update)
+        r("ai.profile.reset", self._ai_profile_reset)
+        r("ai.test", self._ai_test)
+        r("ai.route", self._ai_route)
+        r("permissions.list", self._perm_list)
+        r("permissions.set", self._perm_set)
+        r("permissions.reset", self._perm_reset)
+        r("actions.list", self._actions_list)
+        r("actions.pending", self._actions_pending)
+        r("actions.decide", self._actions_decide)
+        r("actions.undo", self._actions_undo)
         r("backup.create", self._backup_create)
         r("backup.list", self._backup_list)
 
@@ -214,27 +245,98 @@ class CoreApp:
         self.bus.emit("conversation.changed", {"conversation": conv})
         return conv
 
+    async def _user_action(self, tool: str, args: dict) -> dict:
+        """Ação feita pelo usuário na interface: registrada na auditoria e, quando possível, desfazível."""
+        rec = await self.executor.execute(tool, args, ToolContext(requested_by="user"))
+        if rec.status != "done":
+            code = p.NOT_FOUND if rec.error and "não encontrada" in rec.error else p.INVALID_PARAMS
+            raise p.RpcError(code, rec.error or "Ação não realizada")
+        return {**rec.result, "operation_id": rec.operation_id}
+
     async def _conv_rename(self, params: dict) -> dict:
-        try:
-            conv = self.conversations.rename(_require(params, "id"), str(params.get("title", "")))
-        except NotFoundError as exc:
-            raise p.RpcError(p.NOT_FOUND, "Conversa não encontrada") from exc
-        except ValueError as exc:
-            raise p.RpcError(p.INVALID_PARAMS, str(exc)) from exc
-        self.bus.emit("conversation.changed", {"conversation": conv})
-        return conv
+        title = str(params.get("title", "")).strip()
+        if not title:
+            raise p.RpcError(p.INVALID_PARAMS, "o título não pode ficar vazio")
+        await self._user_action("renomear_conversa", {"conversa_id": _require(params, "id"), "titulo": title})
+        return self.conversations.get(params["id"])
 
     async def _conv_delete(self, params: dict) -> dict:
         cid = _require(params, "id")
         for sid in self.chat.active_streams:
-            if sid.startswith(cid):
+            if sid.startswith(f"{cid}:"):
                 await self.chat.cancel({"stream_id": sid})
+        return {"ok": True, **await self._user_action("excluir_conversa", {"conversa_id": cid})}
+
+    # ------------------------------------------------------------------ Gerenciador de Inteligência
+    async def _ai_functions(self, _: dict) -> list:
+        return self.ai.describe()
+
+    async def _ai_profile_update(self, params: dict) -> dict:
         try:
-            self.conversations.delete(cid)
-        except NotFoundError as exc:
-            raise p.RpcError(p.NOT_FOUND, "Conversa não encontrada") from exc
-        self.bus.emit("conversation.deleted", {"id": cid})
-        return {"ok": True}
+            self.ai.profiles.update(_require(params, "function"), _require(params, "values", dict))
+        except KeyError as exc:
+            raise p.RpcError(p.INVALID_PARAMS, f"Função desconhecida: {exc.args[0]}") from exc
+        except ValueError as exc:
+            raise p.RpcError(p.INVALID_PARAMS, str(exc)) from exc
+        self.bus.emit("ai.profiles.changed", {})
+        return {"functions": self.ai.describe()}
+
+    async def _ai_profile_reset(self, params: dict) -> dict:
+        try:
+            self.ai.profiles.reset(_require(params, "function"))
+        except KeyError as exc:
+            raise p.RpcError(p.INVALID_PARAMS, "Função desconhecida") from exc
+        self.bus.emit("ai.profiles.changed", {})
+        return {"functions": self.ai.describe()}
+
+    async def _ai_test(self, params: dict) -> dict:
+        fn = _require(params, "function")
+        try:
+            result = await self.ai.test(fn)
+        except KeyError as exc:
+            raise p.RpcError(p.INVALID_PARAMS, "Função desconhecida") from exc
+        self.bus.emit("ai.profiles.changed", {})
+        return result
+
+    async def _ai_route(self, params: dict) -> dict:
+        """Mostra qual função o roteador escolheria (usado nos testes e no diagnóstico)."""
+        return (await self.router.route(_require(params, "text"))).to_dict()
+
+    async def _perm_list(self, _: dict) -> list:
+        return self.permissions.describe(self.tools.categories())
+
+    async def _perm_set(self, params: dict) -> list:
+        try:
+            self.permissions.set_mode(_require(params, "category"), _require(params, "mode"))
+        except (KeyError, ValueError) as exc:
+            raise p.RpcError(p.INVALID_PARAMS, "Categoria ou modo inválido") from exc
+        result = self.permissions.describe(self.tools.categories())
+        self.bus.emit("permissions.changed", {"items": result})
+        return result
+
+    async def _perm_reset(self, _: dict) -> list:
+        self.permissions.reset()
+        result = self.permissions.describe(self.tools.categories())
+        self.bus.emit("permissions.changed", {"items": result})
+        return result
+
+    async def _actions_list(self, params: dict) -> list:
+        return self.operations.list(int(params.get("limit", 100)), params.get("before"))
+
+    async def _actions_pending(self, _: dict) -> list:
+        return [self.operations.get(oid) for oid in self.executor.pending_ids]
+
+    async def _actions_decide(self, params: dict) -> dict:
+        ok = self.executor.decide(_require(params, "operation_id"), bool(params.get("approve")))
+        return {"ok": ok}
+
+    async def _actions_undo(self, params: dict) -> dict:
+        try:
+            return await self.executor.undo(_require(params, "operation_id"))
+        except KeyError as exc:
+            raise p.RpcError(p.NOT_FOUND, "Ação não encontrada") from exc
+        except (ToolError, NotFoundError) as exc:
+            raise p.RpcError(p.APP_ERROR, str(exc) or "Não foi possível desfazer") from exc
 
     async def _conv_messages(self, params: dict) -> list:
         try:
