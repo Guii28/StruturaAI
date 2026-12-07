@@ -65,13 +65,17 @@ class OllamaService:
 
     async def refresh(self) -> dict[str, Any]:
         """Verifica agora (também usado pelo botão 'Atualizar lista')."""
+        client = self.client
         try:
-            version = await self.client.version()
-            models = [m.to_dict() for m in await self.client.list_models()]
-            running = [r.to_dict() for r in await self.client.running_models()]
+            version = await client.version()
+            models = [m.to_dict() for m in await client.list_models()]
+            running = [r.to_dict() for r in await client.running_models()]
         except (OllamaUnavailable, OllamaError) as exc:
-            self._set_disconnected(str(exc))
+            if client is self.client:  # ignora o resultado de um endereço que já foi trocado
+                self._set_disconnected(str(exc))
         else:
+            if client is not self.client:
+                return {"status": self.status(), "models": self.models, "running": self.running}
             changed_state = self.state != "connected" or self.version != version
             self.state, self.version, self.error = "connected", version, ""
             if changed_state:

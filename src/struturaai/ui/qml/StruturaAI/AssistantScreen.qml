@@ -1,0 +1,101 @@
+import QtQuick
+import QtQuick.Layouts
+import QtQuick.Controls.Basic
+
+Item {
+    id: root
+    signal openSettings()
+
+    RowLayout {
+        anchors.fill: parent
+        spacing: 0
+
+        ConversationList { Layout.fillHeight: true; Layout.preferredWidth: 264 }
+        Divider { vertical: true; Layout.fillHeight: true }
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            spacing: 0
+
+            // Cabeçalho
+            Item {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 56
+                Label2 {
+                    anchors.left: parent.left; anchors.leftMargin: 28
+                    anchors.right: parent.right; anchors.rightMargin: 28
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: Chat.currentId !== "" ? Chat.currentTitle : "Nova conversa"
+                    font.pixelSize: Theme.fontLg
+                    font.weight: Font.DemiBold
+                }
+                Divider { anchors.bottom: parent.bottom; width: parent.width }
+            }
+
+            // Avisos sobre o Ollama
+            Banner {
+                Layout.fillWidth: true
+                visible: Ollama.state === "disconnected"
+                text: "O Ollama não está acessível em " + Ollama.baseUrl + ". Abra o Ollama no computador ou ajuste o endereço."
+                action: "Configurações"
+                onTriggered: root.openSettings()
+            }
+            Banner {
+                Layout.fillWidth: true
+                visible: Ollama.state === "connected" && Ollama.modelNames.length === 0
+                text: "Nenhum modelo instalado no Ollama. Instale um pelo terminal (por exemplo: ollama pull llama3.2:3b) e ele aparecerá aqui automaticamente."
+            }
+
+            // Mensagens
+            ListView {
+                id: list
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                model: Chat.messageModel
+                spacing: 18
+                topMargin: 28
+                bottomMargin: 28
+                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                property bool stickToEnd: true
+                onMovementEnded: stickToEnd = atYEnd
+                delegate: MessageDelegate { width: list.width }
+
+                Connections {
+                    target: Chat
+                    function onScrollToEnd() { if (list.stickToEnd) Qt.callLater(list.positionViewAtEnd) }
+                    function onCurrentChanged() { list.stickToEnd = true }
+                }
+
+                // Estado vazio
+                ColumnLayout {
+                    anchors.centerIn: parent
+                    visible: list.count === 0
+                    spacing: 14
+                    Image {
+                        Layout.alignment: Qt.AlignHCenter
+                        source: Theme.stateAvatar(Ollama.state === "connected" ? "repouso" : "esperando")
+                        sourceSize: Qt.size(144, 144)
+                        Layout.preferredWidth: 72; Layout.preferredHeight: 72
+                        mipmap: true
+                    }
+                    Label2 { Layout.alignment: Qt.AlignHCenter; text: "Como posso ajudar?"
+                             font.pixelSize: Theme.fontXl; font.weight: Font.DemiBold }
+                    Label2 { Layout.alignment: Qt.AlignHCenter; secondary: true
+                             text: Chat.model !== "" ? "Conversando com " + Chat.model : "Escolha um modelo abaixo para começar" }
+                }
+            }
+
+            Composer {
+                Layout.fillWidth: true
+                Layout.maximumWidth: 820
+                Layout.alignment: Qt.AlignHCenter
+                Layout.leftMargin: 28
+                Layout.rightMargin: 28
+                Layout.bottomMargin: 20
+            }
+        }
+    }
+}

@@ -11,7 +11,7 @@ from pathlib import Path
 
 log = logging.getLogger(__name__)
 
-_NAME = re.compile(r"^struturaai-(\d{8}-\d{6}(?:-\d+)?)-(manual|auto|pre-migracao|pre-restauracao)\.db$")
+_NAME = re.compile(r"^struturaai-(\d{8}-\d{6})(?:-(\d+))?-(manual|auto|pre-migracao|pre-restauracao)\.db$")
 
 
 @dataclass(frozen=True)
@@ -20,6 +20,7 @@ class BackupInfo:
     reason: str
     created_at: datetime
     size: int
+    seq: int = 0  # desempate entre backups criados no mesmo segundo
 
     def to_dict(self) -> dict:
         return {
@@ -67,10 +68,9 @@ def list_backups(backup_dir: Path) -> list[BackupInfo]:
         m = _NAME.match(f.name)
         if not m:
             continue
-        stamp = m.group(1)[:15]
-        created = datetime.strptime(stamp, "%Y%m%d-%H%M%S").replace(tzinfo=UTC)
-        items.append(BackupInfo(f, m.group(2), created, f.stat().st_size))
-    items.sort(key=lambda b: (b.created_at, b.path.name), reverse=True)
+        created = datetime.strptime(m.group(1), "%Y%m%d-%H%M%S").replace(tzinfo=UTC)
+        items.append(BackupInfo(f, m.group(3), created, f.stat().st_size, int(m.group(2) or 0)))
+    items.sort(key=lambda b: (b.created_at, b.seq), reverse=True)
     return items
 
 

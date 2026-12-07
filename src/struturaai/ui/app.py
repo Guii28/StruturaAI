@@ -1,0 +1,150 @@
+"""Aplicação de interface: janela principal (QML), supervisor do Core e instância única."""
+
+from __future__ import annotations
+
+import logging
+import sys
+from pathlib import Path
+
+from PySide6.QtCore import QObject, Qt, QUrl, Slot
+from PySide6.QtGui import QFont, QFontDatabase, QGuiApplication, QIcon
+from PySide6.QtNetwork import QLocalServer, QLocalSocket
+from PySide6.QtQml import QQmlApplicationEngine
+from PySide6.QtQuick import QQuickWindow
+
+from struturaai import APP_NAME, __version__
+from struturaai.shared.logging_setup import setup_logging
+from struturaai.shared.paths import DataPaths, package_dir
+from struturaai.ui.controllers import AppController, BackupController, ChatController, OllamaController
+from struturaai.ui.core_link import CoreLink
+from struturaai.ui.platform_win import set_app_user_model_id, set_dark_title_bar
+
+log = logging.getLogger(__name__)
+
+UI_DIR = package_dir() / "ui"
+ASSETS = UI_DIR / "assets"
+INSTANCE_KEY = "StruturaAI-ui-instance"
+
+
+def load_fonts() -> None:
+    for ttf in sorted((ASSETS / "fonts" / "inter").glob("*.ttf")):
+        if QFontDatabase.addApplicationFont(str(ttf)) < 0:
+            log.warning("fonte não carregada: %s", ttf.name)
+    font = QFont("Inter")
+    font.setPixelSize(14)
+    font.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
+    QGuiApplication.setFont(font)
+
+
+class Shell(QObject):
+    """Ponte para ações de janela que precisam do Windows."""
+
+    def __init__(self, engine: QQmlApplicationEngine, app_ctrl: AppController) -> None:
+        super().__init__()
+        self._engine = engine
+        self._app = app_ctrl
+        app_ctrl.themeChanged.connect(self.apply_title_bar)
+
+    def window(self) -> QQuickWindow | None:
+        roots = self._engine.rootObjects()
+        return roots[0] if roots and isinstance(roots[0], QQuickWindow) else None
+
+    @Slot()
+    def apply_title_bar(self) -> None:
+        win = self.window()
+        if win is not None:
+            set_dark_title_bar(int(win.winId()), self._app.dark)
+
+    @Slot()
+    def raise_window(self) -> None:
+        win = self.window()
+        if win is not None:
+            win.show()
+            win.raise_()
+            win.requestActivate()
+
+
+class UiRuntime:
+    """Tudo o que a interface cria (usado pelo main e pelos testes de interface)."""
+
+    def __init__(self, app, engine, link, app_ctrl, ollama, chat, backups, shell, instance_server) -> None:
+        self.app = app
+        self.engine = engine
+        self.link = link
+        self.app_ctrl = app_ctrl
+        self.ollama = ollama
+        self.chat = chat
+        self.backups = backups
+        self.shell = shell
+        self.instance_server = instance_server
+
+    def window(self) -> QQuickWindow | None:
+        return self.shell.window()
+
+
+def build(argv: list[str], data_dir: Path | None = None, single_instance: bool = True) -> UiRuntime | None:
+    """Cria a aplicação. Retorna None se outra instância já estava aberta (ela é trazida à frente)."""
+    paths = DataPaths(data_dir) if data_dir else DataPaths.default()
+    paths.ensure()
+    setup_logging(paths.logs, "ui")
+    set_app_user_model_id("Strutura.StruturaAI")
+    if QGuiApplication.instance() is None:
+        QGuiApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
+    app = QGuiApplication.instance() or QGuiApplication(argv)
+    app.setApplicationName(APP_NAME)
+    app.setApplicationVersion(__version__)
+    app.setOrganizationName("Strutura")
+    app.setWindowIcon(QIcon(str(ASSETS / "brand" / "generated" / "app.ico")))
+
+    instance_server = None
+    if single_instance:
+        # Instância única: uma segunda abertura apenas traz a janela existente para frente.
+        probe = QLocalSocket()
+        probe.connectToServer(INSTANCE_KEY)
+        if probe.waitForConnected(300):
+            probe.write(b"show")
+            probe.waitForBytesWritten(300)
+            return None
+        QLocalServer.removeServer(INSTANCE_KEY)
+        instance_server = QLocalServer()
+        instance_server.listen(INSTANCE_KEY)
+
+    load_fonts()
+    link = CoreLink(data_dir)
+    app_ctrl = AppController(link)
+    ollama = OllamaController(link, app_ctrl)
+    chat = ChatController(link, app_ctrl, ollama)
+    backups = BackupController(link, app_ctrl)
+
+    engine = QQmlApplicationEngine()
+    engine.addImportPath(str(UI_DIR / "qml"))
+    ctx = engine.rootContext()
+    ctx.setContextProperty("App", app_ctrl)
+    ctx.setContextProperty("Core", link)
+    ctx.setContextProperty("Ollama", ollama)
+    ctx.setContextProperty("Chat", chat)
+    ctx.setContextProperty("Backups", backups)
+    ctx.setContextProperty("AssetsUrl", QUrl.fromLocalFile(str(ASSETS)).toString())
+    engine.load(QUrl.fromLocalFile(str(UI_DIR / "qml" / "StruturaAI" / "Main.qml")))
+    if not engine.rootObjects():
+        raise RuntimeError("falha ao carregar a interface QML")
+    shell = Shell(engine, app_ctrl)
+    shell.apply_title_bar()
+    if instance_server is not None:
+        instance_server.newConnection.connect(shell.raise_window)
+    link.start()
+    app.aboutToQuit.connect(link.shutdown)
+    return UiRuntime(app, engine, link, app_ctrl, ollama, chat, backups, shell, instance_server)
+
+
+def main(argv: list[str] | None = None, data_dir: Path | None = None) -> int:
+    try:
+        rt = build(argv if argv is not None else sys.argv, data_dir)
+    except RuntimeError:
+        log.exception("falha ao iniciar a interface")
+        return 1
+    if rt is None:
+        return 0
+    code = rt.app.exec()
+    log.info("interface encerrada (%s)", code)
+    return code

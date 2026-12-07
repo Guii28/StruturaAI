@@ -1,0 +1,404 @@
+import QtQuick
+import QtQuick.Layouts
+import QtQuick.Controls.Basic
+
+Item {
+    id: root
+    property int page: 0
+    readonly property var pages: [
+        { title: "Geral", icon: "sliders" },
+        { title: "Aparência", icon: "palette" },
+        { title: "Modelos Ollama", icon: "cpu" },
+        { title: "Backup", icon: "database" },
+        { title: "Sobre", icon: "info" }
+    ]
+
+    RowLayout {
+        anchors.fill: parent
+        spacing: 0
+
+        Rectangle {
+            Layout.fillHeight: true
+            Layout.preferredWidth: 228
+            color: Theme.sidebar
+            ColumnLayout {
+                anchors.fill: parent
+                anchors.margins: 12
+                anchors.topMargin: 20
+                spacing: 2
+                Label2 { text: "Configurações"; font.pixelSize: Theme.fontLg; font.weight: Font.DemiBold
+                         Layout.leftMargin: 10; Layout.bottomMargin: 12 }
+                Repeater {
+                    model: root.pages
+                    NavItem {
+                        Layout.fillWidth: true
+                        text: modelData.title
+                        iconName: modelData.icon
+                        selected: root.page === index
+                        onClicked: root.page = index
+                    }
+                }
+                Item { Layout.fillHeight: true }
+            }
+        }
+        Divider { vertical: true; Layout.fillHeight: true }
+
+        Flickable {
+            id: flick
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            contentHeight: pageLoader.implicitHeight + 96
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: ScrollBar {}
+            Loader {
+                id: pageLoader
+                width: Math.min(flick.width - 96, 720)
+                x: 48
+                y: 40
+                sourceComponent: [general, appearance, ollama, backup, about][root.page]
+            }
+        }
+    }
+
+    component PageTitle: ColumnLayout {
+        property string title
+        property string subtitle
+        spacing: 4
+        Layout.bottomMargin: 12
+        Label2 { text: parent.title; font.pixelSize: Theme.fontXl; font.weight: Font.DemiBold }
+        Label2 { text: parent.subtitle; secondary: true; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+    }
+
+    // ------------------------------------------------------------------ Geral
+    Component {
+        id: general
+        ColumnLayout {
+            spacing: 22
+            PageTitle { title: "Geral"; subtitle: "Informações básicas e onde seus dados ficam guardados." }
+            SettingRow {
+                title: "Como devo chamar você?"
+                description: "Usado na saudação da Visão geral."
+                AppTextField {
+                    width: 260
+                    text: App.settings["general.user_name"] || ""
+                    placeholderText: "Seu nome"
+                    onEditingFinished: if (text !== (App.settings["general.user_name"] || ""))
+                                           App.setSetting("general.user_name", text)
+                }
+            }
+            Divider { Layout.fillWidth: true }
+            SettingRow {
+                title: "Instruções do assistente"
+                description: "Orientação enviada ao modelo no início de cada conversa."
+            }
+            Rectangle {
+                Layout.fillWidth: true
+                implicitHeight: 120
+                radius: Theme.radius
+                color: Theme.surface
+                border.color: prompt.activeFocus ? Theme.accent : Theme.border
+                ScrollView {
+                    anchors.fill: parent
+                    anchors.margins: 4
+                    TextArea {
+                        id: prompt
+                        text: App.settings["chat.system_prompt"] || ""
+                        wrapMode: TextArea.Wrap
+                        font.family: Theme.font
+                        font.pixelSize: Theme.fontMd
+                        color: Theme.text
+                        background: null
+                        onActiveFocusChanged: if (!activeFocus && text !== App.settings["chat.system_prompt"])
+                                                  App.setSetting("chat.system_prompt", text)
+                    }
+                }
+            }
+            Divider { Layout.fillWidth: true }
+            SettingRow {
+                title: "Pasta de dados"
+                description: (App.info.data_dir || "") + "\nMemórias, conversas, backups e logs ficam aqui, separados do programa. Atualizações nunca apagam esta pasta."
+                RowLayout {
+                    spacing: 8
+                    AppButton { text: "Abrir pasta"; iconName: "folder"; onClicked: App.openDataFolder() }
+                    AppButton { text: "Logs"; kind: "ghost"; onClicked: App.openLogsFolder() }
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ Aparência
+    Component {
+        id: appearance
+        ColumnLayout {
+            spacing: 22
+            PageTitle { title: "Aparência"; subtitle: "Tema e organização da janela." }
+            SettingRow {
+                title: "Tema"
+                description: "Automático segue o tema do Windows."
+                Row {
+                    spacing: 8
+                    Repeater {
+                        model: [{ v: "system", t: "Automático" }, { v: "light", t: "Claro" }, { v: "dark", t: "Escuro" }]
+                        AppButton {
+                            text: modelData.t
+                            kind: App.settings["ui.theme"] === modelData.v ? "primary" : "secondary"
+                            onClicked: App.setSetting("ui.theme", modelData.v)
+                        }
+                    }
+                }
+            }
+            Divider { Layout.fillWidth: true }
+            SettingRow {
+                title: "Menu lateral recolhido"
+                description: "Mostra apenas os ícones para ganhar espaço."
+                AppSwitch {
+                    checked: App.settings["ui.sidebar_collapsed"] === true
+                    onToggled: App.setSetting("ui.sidebar_collapsed", checked)
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ Ollama
+    Component {
+        id: ollama
+        ColumnLayout {
+            spacing: 22
+            PageTitle {
+                title: "Modelos Ollama"
+                subtitle: "O StruturaAI usa os modelos instalados no seu Ollama. Para instalar um modelo novo, use o Ollama; ele aparece aqui automaticamente. Nada é baixado sem a sua autorização."
+            }
+
+            SettingRow {
+                title: "Endereço do servidor"
+                description: Ollama.state === "connected" ? "Conectado · Ollama " + Ollama.version
+                             : Ollama.state === "checking" ? "Verificando…" : (Ollama.error || "Desconectado")
+                RowLayout {
+                    spacing: 8
+                    AppTextField {
+                        id: url
+                        Layout.preferredWidth: 230
+                        text: App.settings["ollama.base_url"] || ""
+                    }
+                    AppButton { text: "Testar"; onClicked: { testMsg.text = "Testando…"; Ollama.test(url.text) } }
+                    AppButton {
+                        text: "Salvar"
+                        kind: "primary"
+                        enabled: url.text !== App.settings["ollama.base_url"]
+                        onClicked: App.setSetting("ollama.base_url", url.text)
+                    }
+                }
+            }
+            Label2 { id: testMsg; visible: text !== ""; secondary: true; font.pixelSize: Theme.fontSm
+                     Layout.fillWidth: true; wrapMode: Text.WordWrap }
+            Connections { target: Ollama; function onTestResult(ok, msg) { testMsg.text = (ok ? "✓ " : "✕ ") + msg } }
+
+            Divider { Layout.fillWidth: true }
+
+            RowLayout {
+                Layout.fillWidth: true
+                Label2 { text: "Modelos instalados (" + Ollama.models.length + ")"; font.weight: Font.DemiBold
+                         font.pixelSize: Theme.fontLg; Layout.fillWidth: true }
+                AppButton { text: Ollama.refreshing ? "Atualizando…" : "Atualizar lista"; iconName: "refresh"
+                            kind: "ghost"; enabled: !Ollama.refreshing; onClicked: Ollama.refresh() }
+            }
+            Label2 {
+                visible: Ollama.models.length === 0
+                text: Ollama.state === "connected" ? "Nenhum modelo instalado. Exemplo no terminal: ollama pull llama3.2:3b"
+                                                   : "Conecte o Ollama para ver os modelos."
+                muted: true
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
+            Repeater {
+                model: Ollama.models
+                delegate: Rectangle {
+                    id: modelRow
+                    readonly property bool isDefault: App.settings["ollama.default_model"] === modelData.name
+                    readonly property var loaded: {
+                        for (let r of Ollama.running) if (r.name === modelData.name) return r
+                        return null
+                    }
+                    Layout.fillWidth: true
+                    implicitHeight: 60
+                    radius: Theme.radius
+                    color: rowHover.hovered ? Theme.hover : "transparent"
+                    border.color: isDefault ? Theme.accent : Theme.border
+                    HoverHandler { id: rowHover }
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 16
+                        anchors.rightMargin: 10
+                        spacing: 12
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            Layout.preferredWidth: 10
+                            spacing: 2
+                            RowLayout {
+                                spacing: 8
+                                Label2 { text: modelData.name; font.weight: Font.Medium }
+                                Rectangle {
+                                    visible: modelRow.isDefault
+                                    implicitWidth: dl.implicitWidth + 14; implicitHeight: 20; radius: 10
+                                    color: Theme.accentSoft
+                                    Label2 { id: dl; anchors.centerIn: parent; text: "Padrão"; font.pixelSize: Theme.fontXs; font.weight: Font.Medium }
+                                }
+                                Rectangle {
+                                    visible: modelRow.loaded !== null
+                                    implicitWidth: ld.implicitWidth + 14; implicitHeight: 20; radius: 10
+                                    color: Theme.selected
+                                    Label2 { id: ld; anchors.centerIn: parent; text: "Carregado"; font.pixelSize: Theme.fontXs }
+                                }
+                            }
+                            Label2 {
+                                text: [modelData.family, modelData.parameter_size, modelData.quantization,
+                                       (modelData.size / 1e9).toFixed(1) + " GB"].filter(x => x).join(" · ")
+                                muted: true
+                                font.pixelSize: Theme.fontSm
+                            }
+                        }
+                        AppButton {
+                            visible: modelRow.loaded !== null
+                            text: "Liberar memória"
+                            kind: "ghost"
+                            onClicked: Ollama.unload(modelData.name)
+                        }
+                        AppButton {
+                            visible: !modelRow.isDefault
+                            text: "Usar como padrão"
+                            onClicked: App.setSetting("ollama.default_model", modelData.name)
+                        }
+                    }
+                }
+            }
+
+            Divider { Layout.fillWidth: true }
+            Label2 { text: "Parâmetros de geração"; font.weight: Font.DemiBold; font.pixelSize: Theme.fontLg }
+
+            SettingRow {
+                title: "Temperatura: " + Number(App.settings["ollama.temperature"] || 0).toFixed(2)
+                description: "Mais baixa = respostas mais previsíveis. Mais alta = mais criativas."
+                AppSlider {
+                    width: 240
+                    from: 0; to: 2; stepSize: 0.05
+                    value: App.settings["ollama.temperature"] || 0
+                    onMoved: App.setSetting("ollama.temperature", Math.round(value * 100) / 100)
+                }
+            }
+            SettingRow {
+                title: "Contexto máximo (tokens)"
+                description: "Quanto da conversa o modelo enxerga. Valores altos usam mais memória de vídeo; as mensagens mais antigas são cortadas quando o limite é atingido."
+                AppComboBox {
+                    width: 160
+                    readonly property var values: [2048, 4096, 8192, 16384, 32768, 65536, 131072]
+                    model: values.map(v => v.toLocaleString(Qt.locale("pt_BR"), "f", 0))
+                    currentIndex: values.indexOf(App.settings["ollama.num_ctx"])
+                    onActivated: (i) => App.setSetting("ollama.num_ctx", values[i])
+                }
+            }
+            SettingRow {
+                title: "Top-p: " + Number(App.settings["ollama.top_p"] || 0).toFixed(2)
+                description: "Limita as escolhas de palavras às mais prováveis."
+                AppSlider {
+                    width: 240
+                    from: 0.05; to: 1; stepSize: 0.05
+                    value: App.settings["ollama.top_p"] || 0
+                    onMoved: App.setSetting("ollama.top_p", Math.round(value * 100) / 100)
+                }
+            }
+            SettingRow {
+                title: "Manter modelo carregado"
+                description: "Tempo que o modelo fica na memória após a última resposta. Zero libera a GPU imediatamente."
+                AppComboBox {
+                    width: 160
+                    readonly property var values: [0, 1, 5, 15, 30, 60]
+                    model: values.map(v => v === 0 ? "Liberar logo" : v + " min")
+                    currentIndex: values.indexOf(App.settings["ollama.keep_alive_minutes"])
+                    onActivated: (i) => App.setSetting("ollama.keep_alive_minutes", values[i])
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ Backup
+    Component {
+        id: backup
+        ColumnLayout {
+            spacing: 22
+            PageTitle { title: "Backup"; subtitle: "Cópias de segurança verificadas do banco de dados. Também é feito um backup antes de toda atualização do banco." }
+            SettingRow {
+                title: "Backup automático diário"
+                description: "Guarda as cópias mais recentes e apaga as antigas."
+                AppSwitch {
+                    checked: App.settings["backup.auto_enabled"] === true
+                    onToggled: App.setSetting("backup.auto_enabled", checked)
+                }
+            }
+            SettingRow {
+                title: "Quantidade de backups automáticos"
+                AppComboBox {
+                    width: 120
+                    readonly property var values: [3, 7, 14, 30]
+                    model: values.map(v => v + " cópias")
+                    currentIndex: values.indexOf(App.settings["backup.auto_keep"])
+                    onActivated: (i) => App.setSetting("backup.auto_keep", values[i])
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Label2 { text: "Backups"; font.weight: Font.DemiBold; font.pixelSize: Theme.fontLg; Layout.fillWidth: true }
+                AppButton { text: Backups.busy ? "Criando…" : "Fazer backup agora"; kind: "primary"
+                            enabled: !Backups.busy; onClicked: Backups.create() }
+            }
+            Label2 { visible: Backups.items.length === 0; text: "Nenhum backup ainda."; muted: true }
+            Repeater {
+                model: Backups.items
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 12
+                    Icon { name: "database"; size: 16; color: Theme.textMuted }
+                    Label2 {
+                        Layout.fillWidth: true
+                        text: new Date(modelData.created_at).toLocaleString(Qt.locale("pt_BR"), "dd/MM/yyyy HH:mm")
+                              + "  ·  " + ({ "manual": "Manual", "auto": "Automático", "pre-migracao": "Antes de atualização",
+                                             "pre-restauracao": "Antes de restauração" }[modelData.reason] || modelData.reason)
+                    }
+                    Label2 { text: (modelData.size / 1024).toFixed(0) + " KB"; muted: true; font.pixelSize: Theme.fontSm }
+                }
+            }
+            Label2 {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                muted: true
+                font.pixelSize: Theme.fontSm
+                text: "A restauração pela interface, a exportação e a importação completas chegam na Fase 10, junto com o instalador."
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ Sobre
+    Component {
+        id: about
+        ColumnLayout {
+            spacing: 18
+            Image {
+                source: Theme.logoHorizontal
+                sourceSize.height: 120
+                Layout.preferredHeight: 52
+                Layout.preferredWidth: 190
+                fillMode: Image.PreserveAspectFit
+                mipmap: true
+            }
+            Label2 { text: "Versão " + App.version + " · Fase 1 (Fundação)"; secondary: true }
+            Label2 {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                secondary: true
+                text: "Assistente pessoal local. Seus dados ficam no seu computador; nada é enviado para serviços externos sem autorização."
+            }
+            Label2 { text: "Banco de dados: versão " + (App.info.schema_version || "-"); muted: true; font.pixelSize: Theme.fontSm }
+            Label2 { text: "Fonte Inter (SIL Open Font License)."; muted: true; font.pixelSize: Theme.fontSm }
+        }
+    }
+}
