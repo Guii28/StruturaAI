@@ -13,18 +13,23 @@ QtObject {
     readonly property color branco: "#FFFFFF"
     readonly property color marinhoProfundo: "#0B1A2E"
 
+    // Tema escuro, cores escolhidas pelo Gui (07/12/2026). As cores de marca acima continuam
+    // nos logotipos, no tema claro e no acento.
+    readonly property color grafite: "#202734"
+    readonly property color ardosia: "#36415A"
+
     function alpha(c, a) { return Qt.rgba(c.r, c.g, c.b, a) }
 
     // Superfícies
-    readonly property color sidebar: dark ? marinhoProfundo : nevoa
-    readonly property color bg: dark ? Qt.tint(marinhoProfundo, alpha(marinho, 0.55)) : branco
-    readonly property color surface: dark ? marinho : branco
-    readonly property color raised: dark ? Qt.tint(marinho, alpha(nevoa, 0.04)) : branco
+    readonly property color sidebar: dark ? grafite : nevoa
+    readonly property color bg: dark ? Qt.tint(grafite, alpha(ardosia, 0.35)) : branco
+    readonly property color surface: dark ? ardosia : branco
+    readonly property color raised: dark ? Qt.tint(ardosia, alpha(nevoa, 0.04)) : branco
     readonly property color hover: alpha(dark ? nevoa : marinho, dark ? 0.06 : 0.045)
     readonly property color pressed: alpha(dark ? nevoa : marinho, dark ? 0.10 : 0.08)
     readonly property color selected: alpha(dark ? nevoa : marinho, dark ? 0.09 : 0.07)
     readonly property color userBubble: alpha(dark ? nevoa : marinho, dark ? 0.08 : 0.055)
-    readonly property color overlay: alpha(marinhoProfundo, dark ? 0.6 : 0.35)
+    readonly property color overlay: alpha(dark ? grafite : marinhoProfundo, dark ? 0.6 : 0.35)
 
     // Texto
     readonly property color text: dark ? nevoa : marinho

@@ -29,7 +29,7 @@ Rectangle {
         wrapMode: Text.Wrap
         font.family: Theme.font
         font.pixelSize: Theme.fontMd
-        color: Theme.dark ? Theme.marinho : Theme.nevoa
+        color: Theme.dark ? Theme.grafite : Theme.nevoa
     }
     SequentialAnimation {
         id: anim

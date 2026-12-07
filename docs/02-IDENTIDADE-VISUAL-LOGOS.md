@@ -73,3 +73,7 @@ Nada abaixo foi criado. Cada item depende da autorização do Gui.
 - Um script copia os arquivos oficiais para `src/struturaai/ui/assets/brand/` no momento do build; a pasta original nunca é alterada.
 - O SVG é a fonte preferencial (escala perfeita em qualquer DPI); o PNG é usado onde o Qt ou o Windows exigem bitmap.
 - Proporções preservadas sempre (`preserveAspectRatio`), sem recolorir via código.
+
+## 6. Tema escuro (decisão do Gui, 07/12/2026)
+
+O fundo e as superfícies do tema escuro usam `#202734` (grafite) e `#36415A` (ardósia) no lugar dos tons de marinho. As cores do guia continuam valendo para os logotipos, o tema claro e o acento laranja.
