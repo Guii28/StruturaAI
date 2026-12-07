@@ -35,6 +35,13 @@ class AppSettings(BaseModel):
     ai_auto_routing: bool = True              # escolher a função pela intenção da mensagem
     ai_router_min_confidence: float = Field(0.5, ge=0.0, le=1.0)
     ai_tools_enabled: bool = True             # permitir que a IA use as ferramentas internas
+    # Memória
+    memory_auto_extract: bool = True           # aprender automaticamente com as mensagens do usuário
+    memory_min_confidence: float = Field(0.6, ge=0.0, le=1.0)
+    memory_use_in_chat: bool = True            # consultar a memória antes de responder
+    memory_context_items: int = Field(8, ge=1, le=20)
+    memory_semantic_threshold: float = Field(0.5, ge=0.0, le=1.0)
+    memory_embedding_model: str = ""           # vazio = primeiro modelo de embeddings instalado
     # Backup
     backup_auto_enabled: bool = True
     backup_auto_keep: int = Field(7, ge=1, le=90)

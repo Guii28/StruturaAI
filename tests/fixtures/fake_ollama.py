@@ -5,8 +5,12 @@ Não é usado pelo aplicativo: existe apenas para os testes automatizados.
 
 from __future__ import annotations
 
+import hashlib
 import json
+import math
+import re
 import threading
+import unicodedata
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
@@ -26,6 +30,8 @@ class FakeOllama:
         self.route_function = "assistant"           # resposta do roteador (saída estruturada)
         self.route_confidence = 0.9
         self.route_map: dict[str, str] = {}          # trecho da mensagem -> função
+        self.extractions: dict[str, dict[str, Any]] = {}  # trecho da mensagem -> resultado da extração
+        self.embed_dim = 64
         self._server: ThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
         self.port = 0
@@ -96,6 +102,12 @@ class FakeOllama:
                 if self.path == "/api/generate":
                     fake.loaded.discard(model)
                     return self._json(200, {"model": model, "done": True, "done_reason": "unload"})
+                if self.path == "/api/embed":
+                    if model not in fake.models:
+                        return self._json(404, {"error": f"model '{model}' not found"})
+                    inputs = payload.get("input")
+                    inputs = [inputs] if isinstance(inputs, str) else list(inputs or [])
+                    return self._json(200, {"model": model, "embeddings": [fake.vector(t) for t in inputs]})
                 if self.path == "/api/chat":
                     if model not in fake.models:
                         return self._json(404, {"error": f"model '{model}' not found, try pulling it first"})
@@ -150,8 +162,28 @@ class FakeOllama:
         self._thread.start()
         return self
 
+    def vector(self, text: str) -> list[float]:
+        """Embedding determinístico: saco de palavras (sem acento) espalhado por hash e normalizado.
+        Textos com palavras em comum ficam próximos, como num modelo real."""
+        t = unicodedata.normalize("NFKD", text.lower())
+        t = "".join(c for c in t if not unicodedata.combining(c))
+        t = t.removeprefix("search_query: ").removeprefix("search_document: ")
+        v = [0.0] * self.embed_dim
+        for w in re.findall(r"\w{3,}", t):
+            h = int(hashlib.md5(w[:6].encode()).hexdigest(), 16)
+            v[h % self.embed_dim] += 1.0
+        n = math.sqrt(sum(x * x for x in v)) or 1.0
+        return [x / n for x in v]
+
     def _single_reply(self, payload: dict[str, Any]) -> dict[str, Any]:
-        if payload.get("format"):
+        fmt = payload.get("format")
+        if isinstance(fmt, dict) and "entidades" in (fmt.get("properties") or {}):
+            text = payload["messages"][-1]["content"]
+            data = next((v for k, v in self.extractions.items() if k in text),
+                        {"relevante": False, "entidades": [], "fatos": [], "relacoes": []})
+            return {"model": payload.get("model"), "message": {"role": "assistant", "content": json.dumps(data)},
+                    "done": True, "done_reason": "stop", "prompt_eval_count": 50, "eval_count": 30}
+        if fmt:
             text = payload["messages"][-1]["content"]
             func = next((f for k, f in self.route_map.items() if k in text), self.route_function)
             content = json.dumps({"funcao": func, "intencao": "teste", "confianca": self.route_confidence})

@@ -1,6 +1,6 @@
 """Cliente HTTP assíncrono da API do Ollama.
 
-Endpoints usados: /api/version, /api/tags, /api/ps, /api/show, /api/chat (streaming NDJSON ou
+Endpoints usados: /api/version, /api/tags, /api/ps, /api/show, /api/embed, /api/chat (streaming NDJSON ou
 resposta única, com ferramentas e saída estruturada por JSON Schema) e /api/generate (apenas para
 descarregar um modelo da memória com keep_alive=0).
 """
@@ -83,6 +83,8 @@ class OllamaClient:
             raise OllamaUnavailable(f"Ollama não está acessível em {self.base_url}") from exc
         except httpx.TimeoutException as exc:
             raise OllamaUnavailable(f"O Ollama não respondeu a tempo ({self.base_url})") from exc
+        except httpx.TransportError as exc:  # conexão caiu no meio (ReadError, WriteError...)
+            raise OllamaUnavailable(f"A conexão com o Ollama foi interrompida ({self.base_url})") from exc
         if resp.status_code >= 400:
             raise OllamaError(_error_message(resp.status_code, resp.content))
         return resp.json() if resp.content else {}
@@ -153,6 +155,18 @@ class OllamaClient:
             "prompt_tokens": data.get("prompt_eval_count"),
             "output_tokens": data.get("eval_count"),
         }
+
+    async def embed(self, model: str, inputs: list[str], *, keep_alive: str | int | None = None,
+                    timeout: float | None = 120.0) -> list[list[float]]:
+        """Vetores de embeddings (/api/embed). O Ollama já devolve vetores normalizados."""
+        payload: dict[str, Any] = {"model": model, "input": inputs}
+        if keep_alive is not None:
+            payload["keep_alive"] = keep_alive
+        data = await self._request("POST", "/api/embed", json=payload, timeout=timeout)
+        vectors = data.get("embeddings") or []
+        if len(vectors) != len(inputs):
+            raise OllamaError("O modelo de embeddings devolveu uma resposta incompleta")
+        return vectors
 
     async def chat_stream(self, model: str, messages: list[dict[str, Any]], *,
                           options: dict[str, Any] | None = None,

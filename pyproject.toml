@@ -9,6 +9,8 @@ dependencies = [
     "pydantic>=2.11",
     "orjson>=3.10",
     "tzlocal>=5.4.5",
+    "sqlite-vec>=0.1.9",
+    "numpy>=2.5.5",
 ]
 
 [dependency-groups]

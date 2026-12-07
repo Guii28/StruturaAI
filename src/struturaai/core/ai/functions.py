@@ -79,8 +79,6 @@ DEFAULT_FUNCTION = "assistant"
 LIMITATIONS: dict[str, str] = {
     "research": "A pesquisa na internet ainda não está disponível no StruturaAI. Responda com o seu "
                 "conhecimento e avise o usuário de que as informações podem estar desatualizadas.",
-    "memory": "A memória de longo prazo do StruturaAI ainda está sendo construída. Use a ferramenta de "
-              "busca nas conversas anteriores para encontrar o que o usuário já disse.",
     "documents": "A leitura de arquivos do computador ainda não está disponível. Trabalhe apenas com o "
                  "texto que o usuário colar na conversa.",
 }

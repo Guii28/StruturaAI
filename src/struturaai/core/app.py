@@ -12,12 +12,14 @@ from typing import Any
 from struturaai import __version__
 from struturaai.core.ai.permissions import PermissionService
 from struturaai.core.ai.router import Router
-from struturaai.core.ai.tools import conversation_tools, system_tools
+from struturaai.core.ai.tools import conversation_tools, memory_tools, system_tools
 from struturaai.core.ai.tools.base import ToolContext, ToolError, ToolExecutor, ToolRegistry
 from struturaai.core.db.backup import BackupError, create_backup, list_backups, rotate_backups
 from struturaai.core.db.connection import open_database
 from struturaai.core.db.migrate import current_version, migrate
 from struturaai.core.events import EventBus
+from struturaai.core.memory import rpc as memory_rpc
+from struturaai.core.memory.service import MemoryService
 from struturaai.core.repositories.ai_profiles import AiProfileRepository
 from struturaai.core.repositories.conversations import ConversationRepository, NotFoundError
 from struturaai.core.repositories.operations import OperationRepository
@@ -25,6 +27,7 @@ from struturaai.core.repositories.settings import SettingsRepository
 from struturaai.core.rpc import RpcServer
 from struturaai.core.services.ai_manager import AiManager
 from struturaai.core.services.chat_service import ChatService
+from struturaai.core.services.jobs import JobQueue
 from struturaai.core.services.ollama_service import OllamaService
 from struturaai.shared.ipc import protocol as p
 from struturaai.shared.paths import DataPaths
@@ -74,15 +77,21 @@ class CoreApp:
         self.tools = ToolRegistry()
         self.executor = ToolExecutor(self.tools, self.permissions, self.operations, self.bus)
         self.router = Router(self.ai, self.settings)
+        self.jobs = JobQueue(self.db, self.bus, busy=lambda: bool(self.chat.active_streams))
+        self.memory = MemoryService(self.db, self.bus, self.settings, self.ollama, self.ai, self.permissions,
+                                    self.operations, self.conversations, self.jobs)
         self.chat = ChatService(self.bus, self.conversations, self.settings, self.ollama, self.ai,
-                                self.router, self.executor)
+                                self.router, self.executor, self.memory)
         conversation_tools.register(self.tools, self.conversations, self.bus, self.chat.is_streaming)
         system_tools.register(self.tools, self.ai, self.ollama)
+        memory_tools.register(self.tools, self.memory)
+        self.memory.register_tools(self.tools)
 
         self.server = RpcServer(self.pipe, self.authkey, loop, self.bus)
         self._register_handlers()
         self.server.start()
         self.ollama.start()
+        self.jobs.start()
         self._tasks.append(loop.create_task(self._auto_backup_loop()))
         self.bus.emit("core.ready", {"version": __version__})
         log.info("Core pronto (pid %d)", os.getpid())
@@ -95,6 +104,7 @@ class CoreApp:
     async def _shutdown(self) -> None:
         log.info("encerrando Core")
         await self.chat.cancel_all()
+        await self.jobs.stop()
         for t in self._tasks:
             t.cancel()
         await self.ollama.stop()
@@ -153,6 +163,8 @@ class CoreApp:
         r("actions.pending", self._actions_pending)
         r("actions.decide", self._actions_decide)
         r("actions.undo", self._actions_undo)
+        r("jobs.stats", self._jobs_stats)
+        memory_rpc.register(self.server, self.memory, self._user_action)
         r("backup.create", self._backup_create)
         r("backup.list", self._backup_list)
 
@@ -346,6 +358,9 @@ class CoreApp:
 
     async def _conv_search(self, params: dict) -> list:
         return self.conversations.search(str(params.get("query", "")))
+
+    async def _jobs_stats(self, _: dict) -> dict:
+        return {**self.jobs.stats(), "paused": self.jobs.paused, "current": self.jobs.current}
 
     async def _backup_create(self, _: dict) -> dict:
         try:

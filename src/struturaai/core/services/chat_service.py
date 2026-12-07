@@ -72,7 +72,7 @@ def build_context(system_prompt: str, history: list[dict[str, Any]], num_ctx: in
     return msgs
 
 
-def compose_system_prompt(base: str, resolved: Resolved, with_tools: bool) -> str:
+def compose_system_prompt(base: str, resolved: Resolved, with_tools: bool, memory_block: str = "") -> str:
     parts = [base.strip()] if base.strip() else []
     if resolved.instructions.strip():
         parts.append(resolved.instructions.strip())
@@ -81,6 +81,8 @@ def compose_system_prompt(base: str, resolved: Resolved, with_tools: bool) -> st
     parts.append(f"Data e hora atual: {describe_now_pt()}.")
     if with_tools:
         parts.append(TOOL_GUIDANCE)
+    if memory_block:
+        parts.append(memory_block)
     return "\n\n".join(parts)
 
 
@@ -101,7 +103,7 @@ class _Attempt:
 
 class ChatService:
     def __init__(self, bus: EventBus, conversations: ConversationRepository, settings: SettingsRepository,
-                 ollama: OllamaService, ai: AiManager, router: Router, tools: ToolExecutor) -> None:
+                 ollama: OllamaService, ai: AiManager, router: Router, tools: ToolExecutor, memory: Any = None) -> None:
         self._bus = bus
         self._conv = conversations
         self._settings = settings
@@ -109,6 +111,7 @@ class ChatService:
         self._ai = ai
         self._router = router
         self._tools = tools
+        self._memory = memory   # MemoryService (opcional)
         self._streams: dict[str, asyncio.Task] = {}
 
     @property
@@ -155,7 +158,7 @@ class ChatService:
         assistant = self._conv.add_message(cid, "assistant", "", status="streaming")
         stream_id = f"{cid}:{assistant['id']}"
         task = asyncio.get_running_loop().create_task(
-            self._run(stream_id, cid, assistant["id"], text, manual, override))
+            self._run(stream_id, cid, assistant["id"], text, manual, override, user_msg["id"]))
         self._streams[stream_id] = task
         task.add_done_callback(lambda _t: self._streams.pop(stream_id, None))
         self._bus.emit("conversation.changed", {"conversation": self._conv.get(cid)})
@@ -180,7 +183,7 @@ class ChatService:
 
     # ------------------------------------------------------------------ execução
     async def _run(self, stream_id: str, cid: str, mid: str, text: str, manual: str | None,
-                   override: str | None) -> None:
+                   override: str | None, user_mid: str | None = None) -> None:
         started = time.monotonic()
         att = _Attempt()
         status, error = "complete", None
@@ -207,10 +210,18 @@ class ChatService:
                                       model_used=model)
             self._emit_routed(base, decision, resolved)
 
+            memory_block = ""
+            if self._memory is not None:
+                self._bus.emit("chat.started", {**base, "phase": "memory"})
+                memory_block, hits = await self._memory.context_for(text)
+                if hits:
+                    meta["sources"] = self._memory.record_sources(mid, hits)
+                    self._bus.emit("chat.sources", {**base, "sources": meta["sources"]})
+
             tried = {resolved.model}
             while True:
                 try:
-                    await self._answer(base, cid, mid, resolved, history, att)
+                    await self._answer(base, cid, mid, resolved, history, att, memory_block)
                     break
                 except OllamaUnavailable:
                     raise
@@ -255,6 +266,11 @@ class ChatService:
                      final.get("function"), att.tokens_out, meta["duration_ms"])
             self._bus.emit("chat.done", {"stream_id": stream_id, "conversation_id": cid, "message": final})
             self._bus.emit("conversation.changed", {"conversation": self._conv.get(cid)})
+            if self._memory is not None and user_mid and status == "complete":
+                try:
+                    self._memory.after_turn(user_mid)
+                except Exception:  # noqa: BLE001 - a memória nunca derruba o chat
+                    log.exception("falha ao agendar a extração de memória")
 
     def _emit_routed(self, base: dict[str, Any], decision: RouteDecision, r: Resolved) -> None:
         self._bus.emit("chat.routed", {
@@ -264,10 +280,10 @@ class ChatService:
         })
 
     async def _answer(self, base: dict[str, Any], cid: str, mid: str, r: Resolved,
-                      history: list[dict[str, Any]], att: _Attempt) -> None:
+                      history: list[dict[str, Any]], att: _Attempt, memory_block: str = "") -> None:
         cfg = self._settings.get_all()
         tools = self._tools.registry.for_model() if cfg["ai.tools_enabled"] and r.supports_tools else None
-        system = compose_system_prompt(cfg["chat.system_prompt"], r, bool(tools))
+        system = compose_system_prompt(cfg["chat.system_prompt"], r, bool(tools), memory_block)
         convo: list[dict[str, Any]] = build_context(system, history, r.options["num_ctx"])
         ctx = ToolContext(conversation_id=cid, message_id=mid, requested_by="ai")
 

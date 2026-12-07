@@ -34,6 +34,7 @@ class OllamaService:
         self._details: dict[str, dict[str, Any]] = {}  # digest -> capacidades e contexto (cache)
         self._task: asyncio.Task | None = None
         self._wake = asyncio.Event()
+        self._stopping = False
 
     @property
     def base_url(self) -> str:
@@ -46,12 +47,15 @@ class OllamaService:
         self._task = asyncio.get_running_loop().create_task(self._loop())
 
     async def stop(self) -> None:
+        self._stopping = True
         if self._task:
             self._task.cancel()
             try:
                 await self._task
             except asyncio.CancelledError:
                 pass
+            except Exception:  # noqa: BLE001 - encerrando: nada mais a fazer com a verificação
+                log.debug("verificação do Ollama encerrada com erro", exc_info=True)
         await self.client.aclose()
 
     async def set_base_url(self, url: str, timeout_s: float | None = None) -> None:
@@ -125,7 +129,7 @@ class OllamaService:
         self._bus.emit("ollama.status", self.status())
 
     async def _loop(self) -> None:
-        while True:
+        while not self._stopping:
             await self.refresh()
             delay = POLL_CONNECTED_S if self.state == "connected" else POLL_DISCONNECTED_S
             self._wake.clear()
