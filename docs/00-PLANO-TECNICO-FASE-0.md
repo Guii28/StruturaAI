@@ -1,6 +1,6 @@
 # StruturaAI — Plano Técnico (FASE 0)
 
-> Status: **aguardando aprovação** · Versão 0.1 · 07/12/2026
+> Status: **aprovado em 07/12/2026** · Versão 0.1
 > Documentos complementares: [01-MODELO-DE-DADOS.md](01-MODELO-DE-DADOS.md) · [02-IDENTIDADE-VISUAL-LOGOS.md](02-IDENTIDADE-VISUAL-LOGOS.md)
 
 Este documento define a arquitetura, as tecnologias (com justificativa), a estrutura de diretórios, a comunicação entre serviços, a estratégia de testes e a estratégia de distribuição. Nenhum código de aplicação será escrito antes da aprovação deste plano.

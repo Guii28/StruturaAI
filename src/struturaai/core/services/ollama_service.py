@@ -31,6 +31,7 @@ class OllamaService:
         self.error = ""
         self.models: list[dict[str, Any]] = []
         self.running: list[dict[str, Any]] = []
+        self._details: dict[str, dict[str, Any]] = {}  # digest -> capacidades e contexto (cache)
         self._task: asyncio.Task | None = None
         self._wake = asyncio.Event()
 
@@ -70,6 +71,8 @@ class OllamaService:
             version = await client.version()
             models = [m.to_dict() for m in await client.list_models()]
             running = [r.to_dict() for r in await client.running_models()]
+            for m in models:
+                m.update(await self._model_details(client, m))
         except (OllamaUnavailable, OllamaError) as exc:
             if client is self.client:  # ignora o resultado de um endereço que já foi trocado
                 self._set_disconnected(str(exc))
@@ -85,6 +88,26 @@ class OllamaService:
                 self.models, self.running = models, running
                 self._bus.emit("ollama.models", {"models": models, "running": running})
         return {"status": self.status(), "models": self.models, "running": self.running}
+
+    async def _model_details(self, client: OllamaClient, model: dict[str, Any]) -> dict[str, Any]:
+        """Capacidades (conversa, embeddings, visão, ferramentas, raciocínio) e contexto máximo.
+        Consultado uma vez por versão do modelo (digest)."""
+        key = model.get("digest") or model["name"]
+        if key not in self._details:
+            try:
+                info = await client.show(model["name"])
+                self._details[key] = {"capabilities": info["capabilities"],
+                                      "context_length": info["context_length"]}
+            except OllamaError:
+                return {"capabilities": [], "context_length": None}
+        return self._details[key]
+
+    def can_chat(self, name: str) -> bool:
+        for m in self.models:
+            if m["name"] == name:
+                caps = m.get("capabilities") or []
+                return not caps or "completion" in caps
+        return False
 
     def wake(self) -> None:
         self._wake.set()

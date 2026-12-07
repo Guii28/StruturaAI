@@ -1,6 +1,6 @@
 # StruturaAI — Modelo de Dados (FASE 0)
 
-> Status: **aguardando aprovação** · complementa [00-PLANO-TECNICO-FASE-0.md](00-PLANO-TECNICO-FASE-0.md)
+> Status: **aprovado em 07/12/2026** · complementa [00-PLANO-TECNICO-FASE-0.md](00-PLANO-TECNICO-FASE-0.md)
 
 ## 1. Convenções
 

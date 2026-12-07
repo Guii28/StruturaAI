@@ -1,7 +1,7 @@
 # StruturaAI — Inventário de Logotipos e Aplicação da Marca (FASE 0)
 
 > Fonte oficial e única: `LOGOS STRUTURA AI\capacete`. Nenhum arquivo foi alterado, redesenhado ou criado.
-> Status: **aguardando aprovação**
+> Status: **aprovado em 07/12/2026**. Conversões autorizadas pelo Gui: logo principal é a capacete; pode ser convertida para qualquer formato; fonte da interface: Inter.
 
 ## 1. Inventário da pasta `capacete` (44 arquivos = 22 variantes × SVG + PNG)
 

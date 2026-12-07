@@ -78,6 +78,8 @@ class ChatService:
             raise p.RpcError(p.OLLAMA_UNAVAILABLE, self._ollama.error or "O Ollama não está conectado")
         if not self._ollama.has_model(model):
             raise p.RpcError(p.APP_ERROR, f"O modelo '{model}' não está instalado no Ollama")
+        if not self._ollama.can_chat(model):
+            raise p.RpcError(p.APP_ERROR, f"O modelo '{model}' não conversa (é um modelo de embeddings)")
 
         cid = params.get("conversation_id")
         if cid:

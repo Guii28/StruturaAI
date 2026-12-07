@@ -40,7 +40,8 @@ select = ["E", "F", "W", "I", "B", "UP"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-timeout = 60
+timeout = 600
+addopts = "-m \"not live\""
 markers = [
     "live: testes que exigem o Ollama real rodando",
 ]

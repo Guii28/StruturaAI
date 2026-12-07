@@ -2,49 +2,13 @@
 
 from __future__ import annotations
 
-import queue
 import time
 
 import pytest
+from tests_helpers import Core  # noqa: E402
 
-from struturaai.shared.core_launcher import launch_core
-from struturaai.shared.ipc.client import RpcClient
 from struturaai.shared.ipc.protocol import RpcError
 from struturaai.shared.ipc.transport import connect
-
-
-class Core:
-    def __init__(self, data_dir):
-        self.events: queue.Queue = queue.Queue()
-        self.proc = launch_core(data_dir)
-        self.client = RpcClient(self.proc.pipe, self.proc.authkey,
-                                on_event=lambda s, n, d: self.events.put((n, d)))
-        self.client.connect()
-
-    def call(self, method, params=None, timeout=15):
-        return self.client.call(method, params, timeout)
-
-    def wait_event(self, name, pred=lambda d: True, timeout=10):
-        deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline:
-            try:
-                n, d = self.events.get(timeout=0.2)
-            except queue.Empty:
-                continue
-            if n == name and pred(d):
-                return d
-        raise AssertionError(f"evento {name} não chegou")
-
-    def stop(self):
-        try:
-            self.call("system.shutdown")
-        except Exception:  # noqa: BLE001
-            pass
-        self.client.close()
-        try:
-            self.proc.process.wait(10)
-        except Exception:  # noqa: BLE001
-            self.proc.process.kill()
 
 
 @pytest.fixture
@@ -198,3 +162,13 @@ def test_core_encerra_se_a_interface_morrer(tmp_path):
             return
         time.sleep(0.2)
     raise AssertionError("o Core ficou órfão")
+
+
+def test_modelo_de_embeddings_nao_conversa(core_factory, fake_ollama):
+    fake_ollama.models.append("nomic-embed-text:latest")
+    core = core_factory()
+    st = _connect_ollama(core, fake_ollama.url)
+    caps = {m["name"]: m["capabilities"] for m in st["models"]}
+    assert caps["nomic-embed-text:latest"] == ["embedding"] and caps["qwen3:4b"] == ["completion"]
+    with pytest.raises(RpcError, match="embeddings"):
+        core.call("chat.send", {"text": "oi", "model": "nomic-embed-text:latest"})

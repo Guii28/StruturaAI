@@ -81,7 +81,8 @@ class FakeOllama:
                 if self.path == "/api/show":
                     if model not in fake.models:
                         return self._json(404, {"error": f"model '{model}' not found"})
-                    return self._json(200, {"capabilities": ["completion"],
+                    caps = ["embedding"] if "embed" in model else ["completion"]
+                    return self._json(200, {"capabilities": caps,
                                             "model_info": {"llama.context_length": 131072},
                                             "details": {"family": "llama"}})
                 if self.path == "/api/generate":

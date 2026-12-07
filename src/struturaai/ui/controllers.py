@@ -187,7 +187,9 @@ class OllamaController(QObject):
 
     @Property("QStringList", notify=changed)
     def modelNames(self) -> list:
-        return [m["name"] for m in self._models]
+        """Modelos que conversam (modelos só de embeddings ficam de fora)."""
+        return [m["name"] for m in self._models
+                if not m.get("capabilities") or "completion" in m["capabilities"]]
 
     @Property("QVariantList", notify=changed)
     def running(self) -> list:

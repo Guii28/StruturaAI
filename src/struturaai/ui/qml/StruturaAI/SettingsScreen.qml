@@ -252,8 +252,13 @@ Item {
                                 }
                             }
                             Label2 {
+                                readonly property var capNames: ({ "completion": "conversa", "embedding": "embeddings",
+                                    "vision": "visão", "tools": "ferramentas", "thinking": "raciocínio", "audio": "áudio" })
                                 text: [modelData.family, modelData.parameter_size, modelData.quantization,
-                                       (modelData.size / 1e9).toFixed(1) + " GB"].filter(x => x).join(" · ")
+                                       (modelData.size / 1e9).toFixed(1) + " GB",
+                                       modelData.context_length ? "contexto " + Math.round(modelData.context_length / 1024) + "k" : "",
+                                       (modelData.capabilities || []).map(c => capNames[c] || c).join(", ")
+                                      ].filter(x => x).join(" · ")
                                 muted: true
                                 font.pixelSize: Theme.fontSm
                             }
@@ -265,7 +270,7 @@ Item {
                             onClicked: Ollama.unload(modelData.name)
                         }
                         AppButton {
-                            visible: !modelRow.isDefault
+                            visible: !modelRow.isDefault && Ollama.modelNames.indexOf(modelData.name) >= 0
                             text: "Usar como padrão"
                             onClicked: App.setSetting("ollama.default_model", modelData.name)
                         }
