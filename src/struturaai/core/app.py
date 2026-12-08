@@ -12,11 +12,20 @@ from typing import Any
 from struturaai import __version__
 from struturaai.core.ai.permissions import PermissionService
 from struturaai.core.ai.router import Router
-from struturaai.core.ai.tools import conversation_tools, memory_tools, org_tools, system_tools
+from struturaai.core.ai.tools import (
+    conversation_tools,
+    document_tools,
+    memory_tools,
+    org_tools,
+    research_tools,
+    system_tools,
+)
 from struturaai.core.ai.tools.base import ToolContext, ToolError, ToolExecutor, ToolRegistry
 from struturaai.core.db.backup import BackupError, create_backup, list_backups, rotate_backups
 from struturaai.core.db.connection import open_database
 from struturaai.core.db.migrate import current_version, migrate
+from struturaai.core.documents import rpc as documents_rpc
+from struturaai.core.documents.service import DocumentService
 from struturaai.core.events import EventBus
 from struturaai.core.memory import rpc as memory_rpc
 from struturaai.core.memory.service import MemoryService
@@ -26,6 +35,7 @@ from struturaai.core.repositories.ai_profiles import AiProfileRepository
 from struturaai.core.repositories.conversations import ConversationRepository, NotFoundError
 from struturaai.core.repositories.operations import OperationRepository
 from struturaai.core.repositories.settings import SettingsRepository
+from struturaai.core.research.service import ResearchService
 from struturaai.core.rpc import RpcServer
 from struturaai.core.services.ai_manager import AiManager
 from struturaai.core.services.chat_service import ChatService
@@ -84,8 +94,12 @@ class CoreApp:
         self.jobs = JobQueue(self.db, self.bus, busy=lambda: bool(self.chat.active_streams))
         self.memory = MemoryService(self.db, self.bus, self.settings, self.ollama, self.ai, self.permissions,
                                     self.operations, self.conversations, self.jobs)
+        self.documents = DocumentService(self.db, self.bus, self.settings, self.memory.store, self.memory.vectors,
+                                         self.jobs, self.permissions, self.paths.root)
+        self.research = ResearchService(self.settings, self.memory, self.documents.sources)
         self.chat = ChatService(self.bus, self.conversations, self.settings, self.ollama, self.ai,
-                                self.router, self.executor, self.memory)
+                                self.router, self.executor, self.memory,
+                                self.documents, self.research)
         conversation_tools.register(self.tools, self.conversations, self.bus, self.chat.is_streaming)
         system_tools.register(self.tools, self.ai, self.ollama)
         memory_tools.register(self.tools, self.memory)
@@ -93,12 +107,15 @@ class CoreApp:
         self.org = OrgService(self.db, self.bus, self.memory)
         org_tools.register(self.tools, self.org)
         self.voice = VoiceService(self.bus, self.settings, self.paths)
+        document_tools.register(self.tools, self.documents)
+        research_tools.register(self.tools, self.research, self.bus)
 
         self.server = RpcServer(self.pipe, self.authkey, loop, self.bus)
         self._register_handlers()
         self.server.start()
         self.ollama.start()
         self.jobs.start()
+        self.documents.start()
         self._tasks.append(loop.create_task(self._auto_backup_loop()))
         self.bus.emit("core.ready", {"version": __version__})
         log.info("Core pronto (pid %d)", os.getpid())
@@ -112,6 +129,7 @@ class CoreApp:
         log.info("encerrando Core")
         await self.chat.cancel_all()
         await self.voice.close()
+        await self.documents.stop()
         await self.jobs.stop()
         for t in self._tasks:
             t.cancel()
@@ -176,6 +194,8 @@ class CoreApp:
         memory_rpc.register(self.server, self.memory, self._user_action)
         org_rpc.register(self.server, self.org, self._user_action)
         voice_rpc.register(self.server, self.voice)
+        documents_rpc.register(self.server, self.documents, self._user_action)
+        r("research.status", self._research_status)
         r("backup.create", self._backup_create)
         r("backup.list", self._backup_list)
 
@@ -383,6 +403,9 @@ class CoreApp:
 
     async def _conv_search(self, params: dict) -> list:
         return self.conversations.search(str(params.get("query", "")))
+
+    async def _research_status(self, _: dict) -> dict:
+        return self.research.status()
 
     async def _jobs_stats(self, _: dict) -> dict:
         return {**self.jobs.stats(), "paused": self.jobs.paused, "current": self.jobs.current}

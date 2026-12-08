@@ -56,6 +56,15 @@ class AppSettings(BaseModel):
     assistant_close_to_tray: bool = True        # fechar o painel mantém o assistente na bandeja
     assistant_remember_position: bool = True
     assistant_window_position: str = Field("", pattern=r"^(-?\d{1,6},-?\d{1,6})?$")  # "x,y"; vazio = topo
+    # Documentos
+    documents_use_in_chat: bool = True         # consultar os arquivos quando o pedido for sobre eles
+    documents_context_chunks: int = Field(5, ge=1, le=12)
+    documents_max_file_mb: int = Field(50, ge=1, le=500)
+    documents_rescan_minutes: int = Field(30, ge=0, le=1440)   # 0 = só quando pedir
+    # Pesquisa na internet
+    research_enabled: bool = False
+    research_provider: str = Field("", max_length=40)
+    research_max_results: int = Field(5, ge=1, le=10)
     # Backup
     backup_auto_enabled: bool = True
     backup_auto_keep: int = Field(7, ge=1, le=90)

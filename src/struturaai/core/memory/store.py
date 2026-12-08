@@ -493,6 +493,9 @@ class MemoryStore:
                 f"SELECT n.id, n.type, (SELECT COUNT(*) FROM edge e WHERE (e.src_id=n.id OR e.dst_id=n.id) "
                 f"AND e.deleted_at IS NULL) AS deg FROM node n WHERE n.deleted_at IS NULL "
                 f"AND n.type NOT IN ({placeholders}) AND n.type<>'conversation' "
+                # documentos soltos (uma pasta tem centenas) só aparecem quando ligados a algo
+                f"AND NOT (n.type='document' AND NOT EXISTS (SELECT 1 FROM edge d WHERE d.src_id=n.id "
+                f"AND d.deleted_at IS NULL)) "
                 f"ORDER BY deg DESC, n.updated_at DESC LIMIT ?", (*hidden, limit * 2))
             ids = {r["id"] for r in rows if type_ok(r["type"])}
             ids = set(list(ids)[:limit])

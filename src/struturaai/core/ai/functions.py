@@ -77,10 +77,8 @@ DEFAULT_FUNCTION = "assistant"
 
 # Avisos honestos enquanto um recurso ainda não existe (removidos quando a fase correspondente chega).
 LIMITATIONS: dict[str, str] = {
-    "research": "A pesquisa na internet ainda não está disponível no StruturaAI. Responda com o seu "
+    "research": "A pesquisa na internet está desligada no StruturaAI. Responda com o seu "
                 "conhecimento e avise o usuário de que as informações podem estar desatualizadas.",
-    "documents": "A leitura de arquivos do computador ainda não está disponível. Trabalhe apenas com o "
-                 "texto que o usuário colar na conversa.",
 }
 
 

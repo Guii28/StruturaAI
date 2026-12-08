@@ -72,11 +72,12 @@ def build_context(system_prompt: str, history: list[dict[str, Any]], num_ctx: in
     return msgs
 
 
-def compose_system_prompt(base: str, resolved: Resolved, with_tools: bool, memory_block: str = "") -> str:
+def compose_system_prompt(base: str, resolved: Resolved, with_tools: bool, memory_block: str = "",
+                          available: tuple[str, ...] = ()) -> str:
     parts = [base.strip()] if base.strip() else []
     if resolved.instructions.strip():
         parts.append(resolved.instructions.strip())
-    if resolved.function in LIMITATIONS:
+    if resolved.function in LIMITATIONS and resolved.function not in available:
         parts.append(LIMITATIONS[resolved.function])
     parts.append(f"Data e hora atual: {describe_now_pt()}.")
     if with_tools:
@@ -103,7 +104,8 @@ class _Attempt:
 
 class ChatService:
     def __init__(self, bus: EventBus, conversations: ConversationRepository, settings: SettingsRepository,
-                 ollama: OllamaService, ai: AiManager, router: Router, tools: ToolExecutor, memory: Any = None) -> None:
+                 ollama: OllamaService, ai: AiManager, router: Router, tools: ToolExecutor, memory: Any = None,
+                 documents: Any = None, research: Any = None) -> None:
         self._bus = bus
         self._conv = conversations
         self._settings = settings
@@ -112,6 +114,8 @@ class ChatService:
         self._router = router
         self._tools = tools
         self._memory = memory   # MemoryService (opcional)
+        self._documents = documents   # DocumentService (opcional)
+        self._research = research     # ResearchService (opcional)
         self._streams: dict[str, asyncio.Task] = {}
 
     @property
@@ -217,9 +221,19 @@ class ChatService:
             if self._memory is not None:
                 self._bus.emit("chat.started", {**base, "phase": "memory"})
                 memory_block, hits = await self._memory.context_for(text, cid)
+                if self._documents is not None:   # documentos têm fonte própria, com a página
+                    hits = [h for h in hits if h.type != "document"]
                 if hits:
                     meta["sources"] = self._memory.record_sources(mid, hits)
                     self._bus.emit("chat.sources", {**base, "sources": meta["sources"]})
+
+            if self._documents is not None:
+                block = await self._documents.context_for(text, decision.function, mid)
+                if block:
+                    memory_block = f"{memory_block}\n\n{block}".strip()
+                    found = self._documents.sources.list(mid)
+                    if found:
+                        self._bus.emit("chat.sources", {**base, "sources": meta.get("sources", []) + found})
 
             tried = {resolved.model}
             while True:
@@ -262,6 +276,14 @@ class ChatService:
                 meta["thinking"] = "".join(att.thinking)
             if att.tools:
                 meta["tools"] = att.tools
+            if self._documents is not None:
+                extra = self._documents.sources.take(mid)
+                if extra:
+                    meta["sources"] = meta.get("sources", []) + extra
+                    try:
+                        self._documents.record_sources(mid, extra)
+                    except Exception:  # noqa: BLE001 - a fonte nunca derruba o chat
+                        log.exception("falha ao registrar as fontes")
             final = self._conv.update_message(
                 mid, content="".join(att.content), status=status, error=error, model_used=model or None,
                 token_in=att.tokens_in, token_out=att.tokens_out, meta=meta)
@@ -286,7 +308,8 @@ class ChatService:
                       history: list[dict[str, Any]], att: _Attempt, memory_block: str = "") -> None:
         cfg = self._settings.get_all()
         tools = self._tools.registry.for_model() if cfg["ai.tools_enabled"] and r.supports_tools else None
-        system = compose_system_prompt(cfg["chat.system_prompt"], r, bool(tools), memory_block)
+        available = ("research",) if tools and self._research is not None and self._research.available() else ()
+        system = compose_system_prompt(cfg["chat.system_prompt"], r, bool(tools), memory_block, available)
         convo: list[dict[str, Any]] = build_context(system, history, r.options["num_ctx"])
         ctx = ToolContext(conversation_id=cid, message_id=mid, requested_by="ai")
 
