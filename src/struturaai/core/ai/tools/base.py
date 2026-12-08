@@ -90,6 +90,27 @@ class ToolCallRecord:
                 "operation_id": self.operation_id, "error": self.error}
 
 
+# nomes que os modelos trocam entre si (ex.: "titulo" numa ferramenta que pede "nome")
+_ALIASES: dict[str, tuple[str, ...]] = {
+    "nome": ("titulo", "title", "name"),
+    "titulo": ("nome", "title", "name"),
+    "descricao": ("description", "detalhes", "observacao"),
+}
+
+
+def _with_aliases(model: type[BaseModel], raw: Any) -> Any:
+    if not isinstance(raw, dict):
+        return raw or {}
+    out = dict(raw)
+    for key, others in _ALIASES.items():
+        if key in model.model_fields and key not in out:
+            for alt in others:
+                if alt in out and alt not in model.model_fields:
+                    out[key] = out.pop(alt)
+                    break
+    return out
+
+
 class ToolRegistry:
     def __init__(self) -> None:
         self._tools: dict[str, ToolSpec] = {}
@@ -134,12 +155,14 @@ class ToolExecutor:
         if spec is None or (spec.hidden and ctx.requested_by == "ai"):
             return ToolCallRecord(name, name, "invalid", error=f"Ferramenta inexistente: {name}")
         try:
-            args = spec.params.model_validate(raw_args or {})
+            args = spec.params.model_validate(_with_aliases(spec.params, raw_args))
         except ValidationError as exc:
             first = exc.errors()[0]
             where = ".".join(str(x) for x in first.get("loc", ()))
+            fields = ", ".join(spec.params.model_fields)
             return ToolCallRecord(name, spec.description, "invalid",
-                                  error=f"Argumentos inválidos ({where}: {first.get('msg')})")
+                                  error=f"Argumentos inválidos ({where}: {first.get('msg')}). Campos desta "
+                                        f"ferramenta: {fields}. Corrija e chame de novo.")
         label = spec.describe(args)
         # Ações do próprio usuário (cliques na interface) não passam pela central de permissões,
         # mas ficam registradas. Ações da IA sempre passam.

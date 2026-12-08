@@ -121,7 +121,8 @@ def register(registry: ToolRegistry, org: OrgService) -> None:
     def find_project(name: str) -> dict:
         p = store.find_project(name)
         if not p:
-            raise ToolError(f"Não encontrei o projeto “{name}”.")
+            raise ToolError(f"Não encontrei o projeto “{name}”. Se é um projeto novo, crie-o antes com "
+                            "criar_projeto e repita esta chamada.")
         return p
 
     def stage_of(text: str) -> str:

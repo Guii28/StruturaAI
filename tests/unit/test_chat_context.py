@@ -43,3 +43,28 @@ def test_estouro_de_contexto_e_reconhecido():
     assert is_context_error(OllamaError("Ollama respondeu 400: the prompt is longer than the context length "
                                         "currently available to the model"))
     assert not is_context_error(OllamaError("model requires more system memory than is available"))
+
+
+def test_aviso_quando_a_ia_diz_que_fez_sem_fazer():
+    from struturaai.core.services.chat_service import honesty_note
+
+    assert "nenhuma ação foi executada" in honesty_note("Criei o projeto e adicionei a tarefa.", [])
+    assert "nenhuma ação" in honesty_note("Tarefa foi criada.", [{"name": "buscar_memoria", "status": "done"}])
+    falhou = [{"name": "criar_tarefa", "status": "failed", "error": "Não encontrei o projeto “X”."}]
+    assert "Não encontrei o projeto" in honesty_note("Adicionei a tarefa.", falhou)
+    corrigido = falhou + [{"name": "criar_tarefa", "status": "done"}]
+    assert honesty_note("Adicionei a tarefa.", corrigido) == ""
+    assert honesty_note("Olá! Como posso ajudar?", []) == ""
+    assert "feito: criar projeto" in honesty_note("", [{"name": "criar_projeto", "status": "done"}])
+
+
+def test_sinonimos_de_campos_das_ferramentas():
+    from pydantic import BaseModel
+
+    from struturaai.core.ai.tools.base import _with_aliases
+
+    class P(BaseModel):
+        nome: str
+
+    assert _with_aliases(P, {"titulo": "Vídeo"}) == {"nome": "Vídeo"}
+    assert _with_aliases(P, {"nome": "A", "titulo": "B"}) == {"nome": "A", "titulo": "B"}

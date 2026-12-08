@@ -67,7 +67,11 @@ def resolve(service: ProductivityService, name: str, types: tuple[str, ...], wha
     try:
         return service.links.find(name, types)["id"]
     except NotFound as exc:
-        raise ToolError(f"Não encontrei {what} “{name}”.") from exc
+        hint = ""
+        if "projeto" in what:
+            hint = (" Se é um projeto novo, crie-o antes com criar_projeto e repita esta chamada, ou crie a "
+                    "tarefa sem projeto.")
+        raise ToolError(f"Não encontrei {what} “{name}”.{hint}") from exc
     except ValueError as exc:
         raise ToolError(str(exc)) from exc
 

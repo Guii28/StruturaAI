@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import time
 from dataclasses import replace
 from typing import Any
@@ -37,7 +38,7 @@ DELTA_INTERVAL_S = 0.04      # agrupa pedaços para não inundar a interface
 PERSIST_INTERVAL_S = 2.0     # salva o texto parcial periodicamente (segurança contra quedas)
 CHARS_PER_TOKEN = 3.5        # estimativa conservadora para português
 TOOL_CHARS_PER_TOKEN = 3.0   # JSON das ferramentas vira mais tokens por caractere
-MAX_TOOL_STEPS = 5
+MAX_TOOL_STEPS = 8
 ANSWER_RESERVE = 2048        # tokens guardados para a resposta e as idas e vindas das ferramentas
 AUTO_CTX_CAP = 32768         # teto do contexto aumentado sozinho (memória da placa de vídeo)
 CTX_STEP = 4096
@@ -66,7 +67,9 @@ CONTEXT_ERROR_HINT = ("A conversa e os dados consultados ficaram maiores do que 
 TOOL_GUIDANCE = (
     "Você tem ferramentas para consultar e alterar dados do StruturaAI. Use-as quando o pedido "
     "depender desses dados. Nunca diga que realizou uma ação sem ter chamado a ferramenta e recebido "
-    "sucesso. Se uma ação for bloqueada ou recusada pelo usuário, informe isso e não tente contornar."
+    "sucesso. Se uma ação for bloqueada ou recusada pelo usuário, informe isso e não tente contornar. "
+    "Se uma ferramenta der erro, corrija os argumentos e chame de novo. No fim, responda em poucas "
+    "palavras o que foi feito."
 )
 
 
@@ -94,6 +97,45 @@ def plan_context(fixed_tokens: int, last_user_tokens: int, num_ctx: int, max_ctx
 def is_context_error(exc: BaseException) -> bool:
     text = str(exc).lower()
     return "context length" in text or "context window" in text or "exceeds the context" in text
+
+
+_CLAIM = re.compile(r"\b(criei|adicionei|salvei|cadastrei|agendei|registrei|marquei|atualizei|alterei|"
+                    r"exclu[ií]|removi|apaguei|movi|renomeei|relacionei|conclu[ií]|anotei|guardei|"
+                    r"(foi|foram) (criad|adicionad|salv|cadastrad|agendad|registrad|atualizad|exclu[ií]d)\w*)",
+                    re.IGNORECASE)
+_WRITE = re.compile(r"^(criar|alterar|atualizar|excluir|salvar|corrigir|mover|renomear|relacionar|adicionar|"
+                    r"associar|mesclar)_")
+
+
+def honesty_note(content: str, tools: list[dict[str, Any]]) -> str:
+    """Modelos pequenos às vezes dizem "criei a tarefa" sem chamar a ferramenta (ou depois de ela falhar).
+    O app não deixa isso passar calado: avisa o que de fato aconteceu."""
+    writes = [t for t in tools if _WRITE.match(str(t.get("name", "")))]
+    done = [t for t in writes if t.get("status") == "done"]
+    # uma falha corrigida depois (a mesma ferramenta deu certo numa chamada seguinte) não conta
+    failed = [t for i, t in enumerate(writes) if t.get("status") != "done"
+              and not any(u["name"] == t["name"] and u.get("status") == "done" for u in writes[i + 1:])]
+    why = {"denied": "recusado por você", "blocked": "bloqueado nas permissões", "pending": "sem confirmação"}
+
+    def names(items: list[dict[str, Any]], with_error: bool = False) -> str:
+        return "; ".join(t["name"].replace("_", " ") + (
+            f": {t.get('error') or why.get(t.get('status'), 'falhou')}" if with_error else "") for t in items)
+
+    if not (content or "").strip() and writes:
+        parts = []
+        if done:
+            parts.append(f"feito: {names(done)}")
+        if failed:
+            parts.append(f"não feito: {names(failed, True)}")
+        return "⚠ Aviso do StruturaAI: a IA não escreveu uma resposta final. " + " — ".join(parts)
+    if not _CLAIM.search(content or ""):
+        return ""
+    if not writes:
+        return ("\n\n⚠ Aviso do StruturaAI: nenhuma ação foi executada nesta resposta (a IA não chamou "
+                "nenhuma ferramenta). Nada foi criado ou alterado. Peça de novo ou faça pela tela.")
+    if failed:
+        return f"\n\n⚠ Aviso do StruturaAI: nem tudo foi feito. Falhou: {names(failed, True)}"
+    return ""
 
 
 def _cut(text: str, max_chars: int) -> str:
@@ -300,6 +342,10 @@ class ChatService:
             while True:
                 try:
                     await self._answer(base, cid, mid, resolved, history, att, memory_block, lean)
+                    note = honesty_note("".join(att.content), att.tools)
+                    if note:
+                        att.content.append(note)
+                        self._emit_delta(base, [note], [])
                     break
                 except OllamaUnavailable:
                     raise
