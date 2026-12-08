@@ -37,12 +37,22 @@ ApplicationWindow {
             OverviewScreen { onOpenAssistant: window.go(1); onOpenSettings: window.go(10) }
             AssistantScreen { onOpenSettings: window.go(10) }
             MemoryScreen {}
-            PlaceholderScreen { title: "Setores"; phase: "Fase 4"
-                description: "Organize sua vida em setores e espaços independentes, como clientes, trabalho, estudos e projetos pessoais." }
-            PlaceholderScreen { title: "Pessoas e empresas"; phase: "Fase 4"
-                description: "Cadastro de contatos, empresas e clientes integrado à memória, com campos personalizados e histórico de interações." }
-            PlaceholderScreen { title: "Projetos"; phase: "Fase 4"
-                description: "Projetos com responsáveis, prazos, status configuráveis e visualizações em lista, kanban e calendário." }
+            SectorsScreen {
+                onOpenChat: window.go(1)
+                onOpenContact: (id) => { Org.openContact(id); window.go(4) }
+                onOpenProject: (id) => { Org.openProject(id); window.go(5) }
+            }
+            PeopleScreen {
+                onOpenChat: window.go(1)
+                onOpenProject: (id) => { Org.openProject(id); window.go(5) }
+                onOpenSpace: (id) => { Org.openSpace(id); window.go(3) }
+            }
+            ProjectsScreen {
+                objectName: "projectsScreen"
+                onOpenChat: window.go(1)
+                onOpenContact: (id) => { Org.openContact(id); window.go(4) }
+                onOpenSpace: (id) => { Org.openSpace(id); window.go(3) }
+            }
             PlaceholderScreen { title: "Tarefas"; phase: "Fase 5"
                 description: "Tarefas e subtarefas com prazos, prioridades e visões de hoje, semana e atrasadas, criadas também por comandos naturais." }
             PlaceholderScreen { title: "Conteúdo"; phase: "Fase 6"

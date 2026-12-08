@@ -243,7 +243,8 @@ class ChatController(QObject):
         self._app = app
         self._ollama = ollama
         self.conversations = DictListModel(
-            ["id", "title", "pinned", "created_at", "updated_at", "last_message_at", "message_count"])
+            ["id", "title", "pinned", "created_at", "updated_at", "last_message_at", "message_count", "space_id",
+             "space_title"])
         self.messages = DictListModel(
             ["id", "role", "content", "status", "model_name", "token_in", "token_out", "error", "thinking",
              "created_at", "function", "function_label", "routed_by", "tools", "fallback_reason", "route_reason",
@@ -253,6 +254,7 @@ class ChatController(QObject):
         self._model_override = ""
         self._function = ""
         self._pending_text = ""
+        self._new_space = ("", "")   # espaço da próxima conversa nova (id, nome)
         link.ready.connect(self._load)
         link.event.connect(self._on_event)
         app.settingsChanged.connect(self.modelChanged)
@@ -270,6 +272,32 @@ class ChatController(QObject):
     @Property(str, notify=currentChanged)
     def currentId(self) -> str:
         return self._current
+
+    @Property(str, notify=currentChanged)
+    def currentSpaceId(self) -> str:
+        c = self.conversations.get(self._current) if self._current else None
+        return (c.get("space_id") or "") if c else self._new_space[0]
+
+    @Property(str, notify=currentChanged)
+    def currentSpaceTitle(self) -> str:
+        c = self.conversations.get(self._current) if self._current else None
+        return (c.get("space_title") or "") if c else self._new_space[1]
+
+    @Slot(str, str)
+    def newConversationIn(self, space_id: str, title: str) -> None:
+        """Conversa nova dentro de um espaço (a IA prioriza o contexto dele)."""
+        self.newConversation()
+        self._new_space = (space_id, title)
+        self.currentChanged.emit()
+
+    @Slot(str, str)
+    def moveToSpace(self, space_id: str, title: str) -> None:
+        if not self._current:
+            self._new_space = (space_id, title if space_id else "")
+            self.currentChanged.emit()
+            return
+        self._link.call("conversations.set_space", {"id": self._current, "space_id": space_id or None},
+                        lambda v, e: self._app.toast.emit("error", _err_text(e)) if e else None)
 
     @Property(str, notify=currentChanged)
     def currentTitle(self) -> str:
@@ -413,6 +441,7 @@ class ChatController(QObject):
         """Abre uma conversa em branco; ela só é criada no banco ao enviar a primeira mensagem."""
         self._current = ""
         self._stream_id = ""
+        self._new_space = ("", "")
         self.messages.set_items([])
         self.currentChanged.emit()
         self.streamingChanged.emit()
@@ -439,6 +468,8 @@ class ChatController(QObject):
             params["function"] = self._function
         if self._current:
             params["conversation_id"] = self._current
+        elif self._new_space[0]:
+            params["space_id"] = self._new_space[0]
 
         def done(v, err) -> None:
             if err:

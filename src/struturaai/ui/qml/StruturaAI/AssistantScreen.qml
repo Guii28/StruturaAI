@@ -22,13 +22,48 @@ Item {
             Item {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 56
-                Label2 {
+                RowLayout {
                     anchors.left: parent.left; anchors.leftMargin: 28
                     anchors.right: parent.right; anchors.rightMargin: 28
                     anchors.verticalCenter: parent.verticalCenter
-                    text: Chat.currentId !== "" ? Chat.currentTitle : "Nova conversa"
-                    font.pixelSize: Theme.fontLg
-                    font.weight: Font.DemiBold
+                    spacing: 12
+                    Label2 {
+                        Layout.fillWidth: true
+                        text: Chat.currentId !== "" ? Chat.currentTitle : "Nova conversa"
+                        font.pixelSize: Theme.fontLg
+                        font.weight: Font.DemiBold
+                        elide: Text.ElideRight
+                    }
+                    // espaço da conversa: a IA prioriza o contexto dele
+                    ChipButton {
+                        id: spaceChip
+                        objectName: "spaceChip"
+                        iconName: "sectors"
+                        on: Chat.currentSpaceId !== ""
+                        text: Chat.currentSpaceId !== "" ? Chat.currentSpaceTitle : "Geral (todos os espaços)"
+                        onClicked: spaceMenu.popup(spaceChip, 0, spaceChip.height + 4)
+                        ToolTip.visible: hovered
+                        ToolTip.text: Chat.currentSpaceId !== ""
+                                      ? "A IA usa primeiro o que é deste espaço e não mistura com outros clientes."
+                                      : "Conversa geral: a IA consulta a memória inteira."
+                    }
+                }
+                Menu {
+                    id: spaceMenu
+                    MenuItem { text: "Geral (todos os espaços)"; onTriggered: Chat.moveToSpace("", "") }
+                    MenuSeparator { }
+                    Instantiator {
+                        model: Org.allSpaces
+                        delegate: MenuItem {
+                            required property var modelData
+                            text: modelData.title
+                            checkable: true
+                            checked: Chat.currentSpaceId === modelData.id
+                            onTriggered: Chat.moveToSpace(modelData.id, modelData.title)
+                        }
+                        onObjectAdded: (i, o) => spaceMenu.insertItem(i + 2, o)
+                        onObjectRemoved: (i, o) => spaceMenu.removeItem(o)
+                    }
                 }
                 Divider { anchors.bottom: parent.bottom; width: parent.width }
             }

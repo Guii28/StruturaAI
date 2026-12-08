@@ -7,8 +7,17 @@ from typing import Any
 
 from struturaai.core.memory.store import TYPE_LABELS, LockedError, NotFound
 from struturaai.core.org.service import OrgService
-from struturaai.core.org.store import (CONTACT_KINDS, CONTACT_LABELS, FIELD_TYPES, PRIORITIES, PRIORITY_LABELS,
-                                       SPACE_KIND_LABELS, SPACE_KINDS, SUGGESTED_SECTORS, DuplicateError)
+from struturaai.core.org.store import (
+    CONTACT_KINDS,
+    CONTACT_LABELS,
+    FIELD_TYPES,
+    PRIORITIES,
+    PRIORITY_LABELS,
+    SPACE_KIND_LABELS,
+    SPACE_KINDS,
+    SUGGESTED_SECTORS,
+    DuplicateError,
+)
 from struturaai.shared.ipc import protocol as p
 
 UserAction = Callable[[str, dict], Awaitable[dict]]

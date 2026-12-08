@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import date
+
 import pytest
 from fixtures.fake_ollama import FakeOllama
 from PySide6.QtCore import QtMsgType, qInstallMessageHandler
@@ -90,8 +92,10 @@ def test_troca_de_modelo_mantem_historico(runtime, qtbot):
     qtbot.waitUntil(lambda: runtime.chat.messages.count == before + 2
                     and runtime.chat.messages.items[-1]["status"] == "complete", timeout=10000)
     assert runtime.chat.messages.items[-1]["model_name"] == "llama3.2:3b"
-    sent = runtime.fake.requests[-1]["body"]["messages"]
-    assert any(m["content"] == "Olá, StruturaAI" for m in sent)
+    # a última requisição pode ser a extração da memória: pega a da conversa
+    sent = next(r["body"]["messages"] for r in reversed(runtime.fake.requests)
+                if any(m.get("content") == "Continue" for m in r["body"].get("messages", [])))
+    assert any(m["content"] == "Olá, StruturaAI" for m in sent), [(m["role"], m["content"][:60]) for m in sent]
 
 
 def test_core_reinicia_sozinho_e_dados_continuam(runtime, qtbot):
@@ -216,4 +220,56 @@ def test_tela_de_memoria_grafo_detalhes_e_fontes(runtime, qtbot):
     mem.openNode(deivis["id"])
     qtbot.waitUntil(lambda: win.property("section") == 2, timeout=3000)
     qtbot.wait(200)
+    assert not qml_errors(runtime), qml_errors(runtime)
+
+
+def test_setores_pessoas_e_projetos(runtime, qtbot):
+    """Fase 4: telas de organização com Core real (setor, espaço, cadastro, projeto, kanban, calendário)."""
+    from PySide6.QtQuick import QQuickItem
+
+    org = runtime.org
+    win = runtime.window()
+    win.setProperty("section", 3)
+    org.createSector("Clientes", "")
+    qtbot.waitUntil(lambda: any(s["name"] == "Clientes" for s in org.sectors), timeout=5000)
+    sector = next(s for s in org.sectors if s["name"] == "Clientes")
+    org.createSpace({"title": "Clínica Sorriso", "sector_id": sector["id"], "kind": "client"})
+    qtbot.waitUntil(lambda: org.spaceId != "" and org.space.get("space", {}).get("title") == "Clínica Sorriso",
+                    timeout=5000)
+    space_id = org.spaceId
+    qtbot.wait(200)
+
+    win.setProperty("section", 4)
+    org.createContact("organization", "Padaria Pão Quente",
+                      {"category": "Cliente", "is_client": True,
+                       "contacts": [{"kind": "phone", "value": "(41) 99999-1234"}]})
+    qtbot.waitUntil(lambda: org.contact.get("entity", {}).get("title") == "Padaria Pão Quente", timeout=5000)
+    ent = org.contact["entity"]
+    assert ent["is_client"] and ent["contacts"][0]["kind"] == "phone"
+    org.addContactPoint(ent["id"], "email", "contato@paoquente.com.br", "")
+    qtbot.waitUntil(lambda: len(org.contact.get("entity", {}).get("contacts", [])) == 2, timeout=5000)
+    qtbot.wait(200)
+
+    win.setProperty("section", 5)
+    org.createProject({"title": "Site da padaria", "client_id": ent["id"], "space_id": space_id,
+                       "due_date": date.today().isoformat(), "priority": "high"})
+    qtbot.waitUntil(lambda: org.project.get("project", {}).get("title") == "Site da padaria", timeout=5000)
+    pid = org.projectId
+    qtbot.waitUntil(lambda: any(p["id"] == pid for p in org.projects), timeout=5000)
+    screen = next(o for o in win.findChildren(QQuickItem) if o.objectName() == "projectsScreen")
+    for view in ("kanban", "calendar", "list"):
+        screen.setProperty("view", view)
+        qtbot.wait(150)
+    done = next(s for s in org.stages if s["id"] == "st_project_done")
+    org.moveProject(pid, done["id"], 0)
+    qtbot.waitUntil(lambda: org.project.get("project", {}).get("stage_id") == done["id"], timeout=5000)
+    assert any(any(p["id"] == pid for p in d.get("items", [])) for d in org.calendarDays)
+
+    # conversa dentro do espaço
+    win.setProperty("section", 1)
+    runtime.chat.newConversationIn(space_id, "Clínica Sorriso")
+    assert runtime.chat.currentSpaceTitle == "Clínica Sorriso"
+    assert runtime.chat.send("Anote: a Clínica Sorriso quer o orçamento até sexta")
+    qtbot.waitUntil(lambda: runtime.chat.currentId != "" and runtime.chat.currentSpaceId == space_id, timeout=10000)
+    qtbot.waitUntil(lambda: not runtime.chat.streaming, timeout=10000)
     assert not qml_errors(runtime), qml_errors(runtime)

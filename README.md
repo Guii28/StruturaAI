@@ -2,7 +2,7 @@
 
 Segundo cérebro local para Windows 11: conversas com modelos do Ollama, memória, setores, tarefas, calendário, conteúdo e documentos — tudo rodando no seu computador.
 
-Status: **Fase 3 concluída**: conversas com o Ollama, Gerenciador de IA (funções, roteamento, ferramentas, permissões e histórico de ações) e memória inteligente (grafo de conhecimento, aprendizado automático, busca por significado e tela Memória). As próximas fases estão em [docs/00-PLANO-TECNICO-FASE-0.md](docs/00-PLANO-TECNICO-FASE-0.md).
+Status: **Fase 4 concluída**: além da conversa com o Ollama, do Gerenciador de IA e da memória inteligente, há setores e espaços com separação de contexto entre clientes, cadastro de pessoas e empresas e projetos em lista, kanban e calendário. As próximas fases estão em [docs/00-PLANO-TECNICO-FASE-0.md](docs/00-PLANO-TECNICO-FASE-0.md).
 
 ## Abrir o app (desenvolvimento)
 
