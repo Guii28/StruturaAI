@@ -9,6 +9,9 @@ RowLayout {
     objectName: "voiceButton"
     property var target: null           // TextArea ou TextField que recebe o texto
     property string owner: "chat"
+    property var chat: Chat             // conversa que recebe o texto nesta janela
+    property bool popupHelp: true       // janelas pequenas desligam e tratam `helpRequested`
+    signal helpRequested()
     signal submitRequested()            // opção "enviar direto" ligada
 
     readonly property string phase: Voice.owner === owner ? Voice.state : "idle"
@@ -16,8 +19,8 @@ RowLayout {
     spacing: 8
 
     function toggle() {
-        if (!Voice.installed) { Voice.refresh(); help.open(); return }
-        conversationAtStart = Chat.currentId
+        if (!Voice.installed) { Voice.refresh(); popupHelp ? help.open() : helpRequested(); return }
+        conversationAtStart = chat.currentId
         Voice.start(owner)
     }
     function deliver(text) {
@@ -28,12 +31,14 @@ RowLayout {
         target.cursorPosition = target.length
         target.forceActiveFocus()
         // com texto já digitado, ou em outra conversa, o usuário revisa antes de enviar
-        if (wasEmpty && App.settings["voice.auto_send"] === true && conversationAtStart === Chat.currentId)
+        if (wasEmpty && App.settings["voice.auto_send"] === true && conversationAtStart === chat.currentId)
             root.submitRequested()
     }
 
     // sem o indicador na tela, o microfone não continua gravando
-    onVisibleChanged: if (!visible && phase === "recording") Voice.cancel()
+    // (esconder a janela não muda o `visible` do item, por isso os dois são observados)
+    readonly property bool onScreen: visible && (Window.window === null || Window.window.visible)
+    onOnScreenChanged: if (!onScreen && phase === "recording") Voice.cancel()
 
     Connections {
         target: Voice

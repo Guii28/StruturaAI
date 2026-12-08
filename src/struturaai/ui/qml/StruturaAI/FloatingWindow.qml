@@ -17,6 +17,7 @@ Window {
     readonly property bool canSend: input.text.trim() !== "" && !FloatingChat.streaming
     readonly property var matches: Assistant.suggestions(input.text)
     property string notice: ""
+    readonly property bool voiceBusy: voice.phase !== "idle"
     readonly property string avatarState: ({ "thinking": "trabalhando", "listening": "trabalhando",
         "waiting": "esperando", "done": "concluido", "error": "bloqueado" })[Assistant.state] || "repouso"
 
@@ -40,10 +41,11 @@ Window {
     }
     Connections {
         target: App
-        function onToast(kind, text) { if (win.visible && kind === "error") win.notice = text }
+        function onToast(kind, text) { if (win.visible && (kind === "error" || win.active)) win.notice = text }
     }
 
-    Shortcut { sequence: "Escape"; onActivated: Assistant.hide() }
+    // durante a gravação, Esc cancela a voz (atalho do VoiceButton) em vez de fechar
+    Shortcut { sequence: "Escape"; enabled: !win.voiceBusy; onActivated: Assistant.hide() }
     Shortcut { sequence: "Ctrl+N"; onActivated: FloatingChat.newConversation() }
 
     Rectangle {
@@ -174,14 +176,22 @@ Window {
                             event.accepted = true
                             win.submit()
                         }
-                        Keys.onEscapePressed: Assistant.hide()
+                        Keys.onEscapePressed: win.voiceBusy ? Voice.cancel() : Assistant.hide()
                         Keys.onEnterPressed: (event) => { event.accepted = true; win.submit() }
                         Keys.onTabPressed: (event) => {
                             if (win.matches.length) win.complete(win.matches[0]); else event.accepted = false
                         }
                     }
                 }
-                // O botão de voz (VoiceButton.qml, frente de voz) entra aqui, antes de enviar.
+                VoiceButton {
+                    id: voice
+                    owner: "floating"
+                    chat: FloatingChat
+                    target: input
+                    popupHelp: false          // o aviso não caberia nesta janela
+                    onHelpRequested: win.notice = "Falta o modelo de voz. Abra o painel em Configurações > Voz para instalar."
+                    onSubmitRequested: if (win.visible) win.submit()
+                }
                 AbstractButton {
                     id: sendBtn
                     implicitWidth: 34
