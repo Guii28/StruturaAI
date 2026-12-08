@@ -28,7 +28,7 @@ Sem migração de banco. O app agora usa `QApplication`.
 
 ## Pendências
 
-- **Botão de voz**: entra em `FloatingWindow.qml`, antes do botão de enviar (já há um comentário marcando o lugar), depois do merge da frente de voz. Usa `Assistant.setListening(bool)`, que já existe no controlador.
+- **Botão de voz**: incluído na janela flutuante (`VoiceButton` com dono `floating`): transcreve no campo do assistente, respeita o envio direto, Esc cancela a gravação, esconder a janela também, e a bandeja mostra "ouvindo". Falta testar com microfone real.
 - **Tarefas, calendário, projetos e documentos pelo chat**: só funcionam quando as outras frentes registrarem suas ferramentas. Os comandos /pendencias e /entrega dependem disso.
 - **Conflito nesta máquina**: o Ctrl+Alt+Espaço já está ocupado por outro programa (erro 1409 do Windows, `ERROR_HOTKEY_ALREADY_REGISTERED`). O aviso de conflito aparece e a combinação deve ser trocada em Configurações > Assistente de desktop.
 - **Atalho global e bandeja**: ainda não testados manualmente no Windows real. Os testes automatizados usam tela virtual, e nesse modo o atalho e a inicialização não são registrados no sistema.

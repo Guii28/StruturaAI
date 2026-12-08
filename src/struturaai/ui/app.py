@@ -159,6 +159,8 @@ def build(argv: list[str], data_dir: Path | None = None, single_instance: bool =
         ASSETS / "brand" / "generated", tray_visible, app.quit, main_chat=chat)
     controllers.update(assistant=assistant, floating_chat=floating_chat)
     ctx.setContextProperty("Assistant", assistant)
+    voice = controllers["voice"]       # a bandeja mostra "ouvindo" enquanto o microfone grava
+    voice.changed.connect(lambda: assistant.setListening(voice.state == "recording"))
     ctx.setContextProperty("FloatingChat", floating_chat)
     ctx.setContextProperty("StartHidden", "--minimized" in argv and tray_visible)
     if tray_visible:

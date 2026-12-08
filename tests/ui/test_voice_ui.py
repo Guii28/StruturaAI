@@ -197,3 +197,51 @@ def test_pagina_de_configuracoes_de_voz(runtime, qtbot):
     assert screen.property("page") == 9
     win.setProperty("section", 1)
     assert not qml_errors(runtime), qml_errors(runtime)
+
+
+# ---------------------------------------------------------------------- assistente flutuante
+def floating_input(rt) -> QObject:
+    return rt.engine.rootObjects()[1].findChild(QObject, "floatingInput")
+
+
+def test_voz_no_assistente_flutuante(runtime, qtbot):
+    assistant, voice = runtime.assistant, runtime.voice
+    qtbot.waitUntil(lambda: voice.installed, timeout=5000)
+    runtime.app_ctrl.setSetting("voice.auto_send", False)
+    qtbot.waitUntil(lambda: runtime.app_ctrl.settings.get("voice.auto_send") is False, timeout=5000)
+    assistant.show()
+    field, composer = floating_input(runtime), composer_text(runtime)
+    behave(runtime, text="anote isso para mim")
+    voice.start("floating")
+    assert voice.state == "recording" and assistant.state == "listening"
+    qtbot.wait(100)
+    voice.stop()
+    qtbot.waitUntil(lambda: field.property("text") == "anote isso para mim", timeout=15000)
+    assert composer_text(runtime) == composer          # o campo do painel não muda
+    assert assistant.state != "listening"
+    field.setProperty("text", "")
+
+    voice.start("floating")                            # esconder a janela cancela a gravação
+    assistant.hide()
+    qtbot.waitUntil(lambda: voice.state == "idle", timeout=3000)
+    assert not runtime.recorder.recording
+    assert not qml_errors(runtime), qml_errors(runtime)
+
+
+def test_envio_direto_pelo_assistente(runtime, qtbot):
+    runtime.app_ctrl.setSetting("voice.auto_send", True)
+    qtbot.waitUntil(lambda: runtime.app_ctrl.settings.get("voice.auto_send") is True, timeout=5000)
+    chat, before = runtime.floating_chat, runtime.chat.messages.count
+    runtime.assistant.show()
+    chat.newConversation()
+    behave(runtime, text="qual é a próxima entrega")
+    runtime.voice.start("floating")
+    runtime.voice.stop()
+    qtbot.waitUntil(lambda: chat.messages.count == 2 and chat.messages.items[1]["status"] == "complete",
+                    timeout=15000)
+    assert chat.messages.items[0]["content"] == "qual é a próxima entrega"
+    assert runtime.chat.messages.count == before
+    runtime.assistant.hide()
+    runtime.app_ctrl.setSetting("voice.auto_send", False)
+    assert not qml_errors(runtime), qml_errors(runtime)
+
