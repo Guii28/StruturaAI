@@ -204,8 +204,13 @@ class GoogleSync:
             if local["dirty"]:
                 self._conflict(local, {"status": "cancelled", "etag": item.get("etag")})
                 return 0
-            self.mem.delete_node(local["node_id"], actor=ACTOR)
-            self.conn.execute("UPDATE event SET remote_deleted=1 WHERE node_id=?", (local["node_id"],))
+            # série cancelada leva junto as datas alteradas à parte que não têm mudança local pendente
+            gone = [r[0] for r in self.conn.execute(
+                "SELECT e.node_id FROM event e JOIN node n ON n.id=e.node_id AND n.deleted_at IS NULL "
+                "WHERE e.recurrence_parent_id=? AND e.dirty=0", (local["node_id"],))]
+            for node_id in (*gone, local["node_id"]):
+                self.mem.delete_node(node_id, actor=ACTOR)
+                self.conn.execute("UPDATE event SET remote_deleted=1 WHERE node_id=?", (node_id,))
             return 1
         if not item.get("start"):
             return 0

@@ -139,10 +139,7 @@ def register(registry: ToolRegistry, service: ProductivityService) -> None:
             parsed = dates.parse_day(a.quando)
             if not parsed.found:
                 raise ToolError(f"Não entendi a data “{a.quando}”.")
-            only_time = parsed.at is not None and not any(
-                c in a.quando.lower() for c in ("/", "dia", "hoje", "amanh", "feira", "segunda", "terça", "quarta",
-                                                "quinta", "sexta", "sábado", "domingo", "semana", "mês"))
-            if not only_time and not (event["rrule"] and not key):
+            if parsed.explicit_day and not (event["rrule"] and not key):
                 changes["start_day"] = parsed.day
             if parsed.at is not None:
                 changes["start_time"] = parsed.at
