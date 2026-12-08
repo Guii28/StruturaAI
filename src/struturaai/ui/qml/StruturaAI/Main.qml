@@ -18,6 +18,22 @@ ApplicationWindow {
 
     Shortcut { sequence: "Ctrl+N"; onActivated: { window.go(1); Chat.newConversation() } }
     Shortcut { sequence: "Ctrl+,"; onActivated: window.go(10) }
+    Shortcut { sequence: "Ctrl+K"; onActivated: search.open() }
+
+    // abre um resultado da busca global (ou da Visão geral) na tela dele
+    function openItem(it) {
+        switch (it.target || it.type) {
+        case "contact": Org.openContact(it.id); go(4); break
+        case "project": Org.openProject(it.id); go(5); break
+        case "space": Org.openSpace(it.id); go(3); break
+        case "task": Tasks.select(it.id); go(6); break
+        case "content": Content.select(it.id); go(7); break
+        case "event": if (it.day) Cal.openDay(it.day); go(8); break
+        case "document": Documents.select(it.id); go(9); break
+        case "conversation": Chat.open(it.id); go(1); break
+        default: Memory.openNode(it.subject_id || it.id)
+        }
+    }
 
     RowLayout {
         anchors.fill: parent
@@ -34,7 +50,9 @@ ApplicationWindow {
             Layout.fillHeight: true
             currentIndex: window.section
 
-            OverviewScreen { onOpenAssistant: window.go(1); onOpenSettings: window.go(10) }
+            OverviewScreen { onOpenAssistant: window.go(1); onOpenSettings: window.go(10)
+                             onOpenItem: (it) => window.openItem(it); onOpenSection: (i) => window.go(i)
+                             onOpenSearch: search.open() }
             AssistantScreen { onOpenSettings: window.go(10) }
             MemoryScreen {}
             SectorsScreen {
@@ -61,6 +79,7 @@ ApplicationWindow {
         }
     }
 
+    GlobalSearch { id: search; onOpenResult: (it) => window.openItem(it) }
     CalReminders {}
     CoreOverlay { anchors.fill: parent }
 

@@ -96,7 +96,8 @@ def test_extracao_automatica_grafo_e_origem(core):
     detail = core.call("memory.node.get", {"id": deivis["id"]})
     assert {f["text"] for f in detail["facts"]} == {"Deivis prefere reuniões pela manhã.",
                                                     "O telefone do Deivis é 41 9999-0000."}
-    assert detail["relations"][0]["label"] == "trabalha em" and detail["relations"][0]["other_title"] == "Clínica Sorriso"
+    assert (detail["relations"][0]["label"] == "trabalha em"
+            and detail["relations"][0]["other_title"] == "Clínica Sorriso")
     # origem: a mensagem e a conversa de onde veio
     prov = detail["provenance"]
     assert prov and prov[0]["conversation_id"] == r["conversation_id"] and "Clínica Sorriso" in prov[0]["text"]

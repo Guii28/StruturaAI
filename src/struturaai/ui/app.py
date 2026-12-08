@@ -26,6 +26,7 @@ from struturaai.ui.documents_controller import DocumentsController
 from struturaai.ui.floating.controller import AssistantController
 from struturaai.ui.floating.hotkey import GlobalHotkey, default_api
 from struturaai.ui.floating.tray import tray_supported
+from struturaai.ui.home_controller import HomeController
 from struturaai.ui.memory_controller import MemoryController
 from struturaai.ui.org_controller import OrgController
 from struturaai.ui.platform_win import default_startup_entry, set_app_user_model_id, set_dark_title_bar
@@ -139,11 +140,12 @@ def build(argv: list[str], data_dir: Path | None = None, single_instance: bool =
         "calendar": CalendarController(link, app_ctrl),
         "content": ContentController(link, app_ctrl),
         "documents": DocumentsController(link, app_ctrl),
+        "home": HomeController(link, app_ctrl),
     }
     qml_names = {"app_ctrl": "App", "ollama": "Ollama", "chat": "Chat", "backups": "Backups", "ai": "Ai",
                  "permissions": "Permissions", "actions": "Actions", "memory": "Memory", "org": "Org",
                  "voice": "Voice", "tasks": "Tasks", "calendar": "Cal", "content": "Content",
-                 "documents": "Documents"}
+                 "documents": "Documents", "home": "Home"}
 
     engine = QQmlApplicationEngine()
     engine.addImportPath(str(UI_DIR / "qml"))

@@ -468,10 +468,12 @@ class OrgStore:
         return {}
 
     def contacts_list(self, *, types: list[str] | None = None, query: str = "", category: str = "",
-                      clients_only: bool = False, space_id: str | None = None, limit: int = 500) -> list[dict[str, Any]]:
+                      clients_only: bool = False, space_id: str | None = None,
+                      limit: int = 500) -> list[dict[str, Any]]:
         types = [t for t in (types or list(CONTACT_TYPES)) if t in CONTACT_TYPES] or list(CONTACT_TYPES)
         qs = ",".join("?" * len(types))
-        sql = (f"SELECT n.id, n.type, n.title, n.summary, n.updated_at, COALESCE(p.category, o.category, '') AS category, "
+        sql = ("SELECT n.id, n.type, n.title, n.summary, n.updated_at, "
+               "COALESCE(p.category, o.category, '') AS category, "
                f"COALESCE(o.is_client, 0) AS is_client FROM node n LEFT JOIN person p ON p.node_id=n.id "
                f"LEFT JOIN organization o ON o.node_id=n.id WHERE n.deleted_at IS NULL AND n.type IN ({qs})")
         args: list[Any] = list(types)
@@ -710,7 +712,8 @@ class OrgStore:
         return next(f for f in self.field_defs(applies_to) if f["id"] == fid)
 
     def update_field_def(self, field_id: str, values: dict[str, Any], *, actor: str = "user") -> dict[str, Any]:
-        r = self.conn.execute("SELECT * FROM custom_field_def WHERE id=? AND deleted_at IS NULL", (field_id,)).fetchone()
+        r = self.conn.execute("SELECT * FROM custom_field_def WHERE id=? AND deleted_at IS NULL",
+                              (field_id,)).fetchone()
         if r is None:
             raise NotFound(field_id)
         sets, args = [], []
@@ -761,7 +764,8 @@ class OrgStore:
                 self.conn.execute("DELETE FROM custom_field_value WHERE node_id=? AND field_id=?", (node_id, field_id))
             else:
                 self.conn.execute(
-                    "INSERT INTO custom_field_value(node_id, field_id, value, updated_by, updated_at) VALUES (?,?,?,?,?) "
+                    "INSERT INTO custom_field_value(node_id, field_id, value, updated_by, updated_at) "
+                    "VALUES (?,?,?,?,?) "
                     "ON CONFLICT(node_id, field_id) DO UPDATE SET value=excluded.value, "
                     "updated_by=excluded.updated_by, updated_at=excluded.updated_at",
                     (node_id, field_id, orjson.dumps(value).decode(), actor, utc_now_iso()))
@@ -998,7 +1002,8 @@ class OrgStore:
             if self.stage(stage)["workflow_id"] != wf["id"]:
                 raise ValueError("status inválido para projetos")
             self.conn.execute("UPDATE project SET workflow_id=?, stage_id=?, priority=?, start_date=?, due_date=?, "
-                              "client_org_id=? WHERE node_id=?", (wf["id"], stage, priority, start, due, client_id, pid))
+                              "client_org_id=? WHERE node_id=?",
+                              (wf["id"], stage, priority, start, due, client_id, pid))
             if client_id:
                 self.mem.add_edge(client_id, pid, "has_part", actor=actor)
             for rid in responsible_ids or []:
@@ -1057,8 +1062,9 @@ class OrgStore:
             if "client_id" in values and (values["client_id"] or None) != before["client_id"]:
                 new = values["client_id"] or None
                 if before["client_id"]:
-                    for e in self.conn.execute("SELECT id FROM edge WHERE src_id=? AND dst_id=? AND rel_type='has_part' "
-                                               "AND deleted_at IS NULL", (before["client_id"], project_id)).fetchall():
+                    for e in self.conn.execute("SELECT id FROM edge WHERE src_id=? AND dst_id=? "
+                                               "AND rel_type='has_part' AND deleted_at IS NULL",
+                                               (before["client_id"], project_id)).fetchall():
                         self.mem.delete_edge(e[0], actor=actor)
                 if new:
                     self.mem.add_edge(new, project_id, "has_part", actor=actor)
@@ -1126,10 +1132,12 @@ class OrgStore:
             "spaces": q("SELECT COUNT(*) FROM space sp JOIN node n ON n.id=sp.node_id AND n.deleted_at IS NULL "
                         "WHERE sp.archived=0").fetchone()[0],
             "people": q("SELECT COUNT(*) FROM node WHERE type='person' AND deleted_at IS NULL").fetchone()[0],
-            "organizations": q("SELECT COUNT(*) FROM node WHERE type='organization' AND deleted_at IS NULL").fetchone()[0],
+            "organizations": q("SELECT COUNT(*) FROM node WHERE type='organization' "
+                               "AND deleted_at IS NULL").fetchone()[0],
             "clients": q("SELECT COUNT(*) FROM organization o JOIN node n ON n.id=o.node_id AND n.deleted_at IS NULL "
                          "WHERE o.is_client=1").fetchone()[0],
-            "projects_active": q("SELECT COUNT(*) FROM project p JOIN node n ON n.id=p.node_id AND n.deleted_at IS NULL "
+            "projects_active": q("SELECT COUNT(*) FROM project p "
+                                 "JOIN node n ON n.id=p.node_id AND n.deleted_at IS NULL "
                                  "LEFT JOIN workflow_stage s ON s.id=p.stage_id WHERE COALESCE(s.is_terminal,0)=0"
                                  ).fetchone()[0],
             "suggestions": len(self.space_suggestions()),

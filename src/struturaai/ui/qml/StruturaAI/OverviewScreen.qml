@@ -6,6 +6,23 @@ Flickable {
     id: root
     signal openAssistant()
     signal openSettings()
+    signal openItem(var item)
+    signal openSection(int index)
+    signal openSearch()
+    readonly property var ov: Home.overview
+    readonly property var counts: ov.counts || ({})
+
+    function br(iso) { return iso ? iso.substring(0, 10).split("-").reverse().join("/") : "" }
+    function dayLabel(iso) {
+        if (!iso) return ""
+        const t = root.ov.today || ""
+        if (iso === t) return "hoje"
+        const d = new Date(iso + "T12:00:00"), n = new Date(t + "T12:00:00")
+        const diff = Math.round((d - n) / 86400000)
+        if (diff === 1) return "amanhã"
+        if (diff > 1 && diff < 7) return d.toLocaleDateString(Qt.locale("pt_BR"), "dddd")
+        return root.br(iso)
+    }
     contentHeight: col.implicitHeight + 96
     clip: true
     boundsBehavior: Flickable.StopAtBounds
@@ -143,12 +160,142 @@ Flickable {
             }
         }
 
-        Label2 {
+        // Números do dia
+        RowLayout {
             Layout.fillWidth: true
-            text: "Compromissos, tarefas prioritárias, entregas e conteúdos aguardando aprovação aparecerão aqui à medida que esses módulos forem concluídos."
-            muted: true
-            wrapMode: Text.WordWrap
-            font.pixelSize: Theme.fontSm
+            spacing: 16
+            StatusTile {
+                Layout.fillWidth: true
+                title: "Tarefas de hoje"
+                value: String(root.counts.tasks_today || 0)
+                detail: (root.counts.tasks_overdue || 0) > 0 ? root.counts.tasks_overdue + " atrasada(s)" : "Nada atrasado"
+                active: (root.counts.tasks_overdue || 0) === 0
+                onClicked: root.openSection(6)
+            }
+            StatusTile {
+                Layout.fillWidth: true
+                title: "Compromissos hoje"
+                value: String(root.counts.events_today || 0)
+                detail: (root.ov.events || []).length + " nos próximos 7 dias"
+                active: true
+                onClicked: root.openSection(8)
+            }
+            StatusTile {
+                Layout.fillWidth: true
+                title: "Aguardando aprovação"
+                value: String(root.counts.content_approval || 0)
+                detail: "Conteúdos"
+                active: (root.counts.content_approval || 0) === 0
+                onClicked: root.openSection(7)
+            }
+        }
+
+        AppButton {
+            objectName: "overviewSearch"
+            Layout.fillWidth: true
+            text: "Buscar em tudo (Ctrl+K)"
+            iconName: "search"
+            kind: "ghost"
+            onClicked: root.openSearch()
+        }
+
+        GridLayout {
+            Layout.fillWidth: true
+            columns: root.width > 1100 ? 2 : 1
+            columnSpacing: 28
+            rowSpacing: 24
+
+            // ---------------- hoje
+            ColumnLayout {
+                Layout.fillWidth: true
+                Layout.alignment: Qt.AlignTop
+                spacing: 6
+                Label2 { text: "Hoje"; font.pixelSize: Theme.fontLg; font.weight: Font.DemiBold }
+                Label2 {
+                    visible: (root.ov.tasks_overdue || []).length + (root.ov.tasks_today || []).length
+                             + (root.ov.events || []).length === 0
+                    text: "Nenhuma tarefa nem compromisso para hoje. Peça ao assistente, por exemplo: “me lembre de ligar para o Deivis amanhã às 10h”."
+                    muted: true; wrapMode: Text.WordWrap; Layout.fillWidth: true; font.pixelSize: Theme.fontSm
+                }
+                Repeater {
+                    model: root.ov.tasks_overdue || []
+                    NodeRow { required property var modelData; Layout.fillWidth: true; implicitHeight: 48
+                              iconName: "tasks"; title: modelData.title; badge: "atrasada"
+                              subtitle: ["venceu " + root.br(modelData.due_day), modelData.project_title || ""].filter(x => x).join(" · ")
+                              onClicked: root.openItem({ target: "task", id: modelData.id }) }
+                }
+                Repeater {
+                    model: root.ov.tasks_today || []
+                    NodeRow { required property var modelData; Layout.fillWidth: true; implicitHeight: 48
+                              iconName: "tasks"; title: modelData.title
+                              badge: modelData.priority === "urgent" || modelData.priority === "high" ? modelData.priority_label : ""
+                              subtitle: [modelData.due_time ? "às " + modelData.due_time : "hoje", modelData.project_title || ""].filter(x => x).join(" · ")
+                              onClicked: root.openItem({ target: "task", id: modelData.id }) }
+                }
+                Repeater {
+                    model: (root.ov.events || []).slice(0, 8)
+                    NodeRow { required property var modelData; Layout.fillWidth: true; implicitHeight: 48
+                              iconName: "calendar"; title: modelData.title
+                              subtitle: root.dayLabel(modelData.start_day) + (modelData.start_time ? " às " + modelData.start_time : " · dia inteiro")
+                              onClicked: root.openItem({ target: "event", id: modelData.id, day: modelData.start_day }) }
+                }
+            }
+
+            // ---------------- acompanhamento
+            ColumnLayout {
+                Layout.fillWidth: true
+                Layout.alignment: Qt.AlignTop
+                spacing: 6
+                Label2 { text: "Prazos e entregas"; font.pixelSize: Theme.fontLg; font.weight: Font.DemiBold }
+                Label2 {
+                    visible: (root.ov.projects || []).length + (root.ov.content_approval || []).length
+                             + (root.ov.content_week || []).length === 0
+                    text: "Projetos com prazo nas próximas duas semanas e conteúdos da semana aparecem aqui."
+                    muted: true; wrapMode: Text.WordWrap; Layout.fillWidth: true; font.pixelSize: Theme.fontSm
+                }
+                Repeater {
+                    model: root.ov.projects || []
+                    NodeRow { required property var modelData; Layout.fillWidth: true; implicitHeight: 48
+                              iconName: "projects"; title: modelData.title; badge: modelData.overdue ? "atrasado" : ""
+                              subtitle: ["prazo " + root.dayLabel(modelData.due_date), modelData.stage_label, modelData.client_title || ""].filter(x => x).join(" · ")
+                              onClicked: root.openItem({ target: "project", id: modelData.id }) }
+                }
+                Repeater {
+                    model: root.ov.content_approval || []
+                    NodeRow { required property var modelData; Layout.fillWidth: true; implicitHeight: 48
+                              iconName: "content"; title: modelData.title; badge: "aprovar"
+                              subtitle: modelData.stage_label || ""
+                              onClicked: root.openItem({ target: "content", id: modelData.id }) }
+                }
+                Repeater {
+                    model: (root.ov.content_week || []).filter(c => !(root.ov.content_approval || []).some(a => a.id === c.id))
+                    NodeRow { required property var modelData; Layout.fillWidth: true; implicitHeight: 48
+                              iconName: "content"; title: modelData.title
+                              subtitle: ["esta semana", modelData.stage_label || ""].filter(x => x).join(" · ")
+                              onClicked: root.openItem({ target: "content", id: modelData.id }) }
+                }
+                Label2 {
+                    Layout.topMargin: 10
+                    visible: (root.ov.learned || []).length > 0
+                    text: "Aprendido recentemente"; font.pixelSize: Theme.fontLg; font.weight: Font.DemiBold
+                }
+                Repeater {
+                    model: root.ov.learned || []
+                    NodeRow { required property var modelData; Layout.fillWidth: true; implicitHeight: 44
+                              iconName: "memory"; title: modelData.text
+                              onClicked: root.openItem({ target: "memory", id: modelData.id }) }
+                }
+                Banner {
+                    Layout.fillWidth: true
+                    Layout.topMargin: 6
+                    readonly property var sg: root.ov.suggestions || ({})
+                    visible: (sg.merge || 0) + (sg.space || 0) > 0
+                    text: [(sg.merge || 0) > 0 ? sg.merge + " possível(is) cadastro(s) duplicado(s) para revisar" : "",
+                           (sg.space || 0) > 0 ? sg.space + " sugestão(ões) de espaço novo" : ""].filter(x => x).join(" · ")
+                    action: (sg.space || 0) > 0 ? "Ver espaços" : "Ver memória"
+                    onTriggered: root.openSection((sg.space || 0) > 0 ? 3 : 2)
+                }
+            }
         }
     }
 }

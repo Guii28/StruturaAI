@@ -76,13 +76,16 @@ somente informações duradouras e úteis no futuro que estejam ditas nela.
 
 Regras:
 - Não invente nem deduza nada que não esteja escrito. Na dúvida, deixe de fora.
-- Ignore perguntas, pedidos de tarefa para a IA, cumprimentos e conhecimento geral. Nesses casos, relevante=false e listas vazias.
-- entidades: pessoas, empresas, projetos, locais e assuntos citados pelo nome. "nome" exatamente como o usuário escreveu. \
+- Ignore perguntas, pedidos de tarefa para a IA, cumprimentos e conhecimento geral. Nesses casos, \
+relevante=false e listas vazias.
+- entidades: pessoas, empresas, projetos, locais e assuntos citados pelo nome. "nome" exatamente como o \
+usuário escreveu. \
 "descricao": uma frase curta com o que a mensagem diz sobre ela (ou vazio).
 - fatos: cada um é uma frase completa e independente, em terceira pessoa, que faça sentido sozinha \
 (ex.: "Deivis é dono da Clínica Sorriso."). "sujeito": o nome da entidade a que o fato se refere, ou "usuário" \
 quando é sobre o próprio usuário (preferências, decisões, hábitos). "chave": nome curto do atributo em snake_case \
-quando o fato é um valor que pode mudar (telefone, email, cargo, empresa, prazo, orcamento, endereco, preferencia_horario); \
+quando o fato é um valor que pode mudar (telefone, email, cargo, empresa, prazo, \
+orcamento, endereco, preferencia_horario); \
 senão vazio. "confianca": de 0 a 1, o quanto a mensagem afirma isso claramente. "data": AAAA-MM-DD quando o fato tem \
 data (converta datas relativas usando a data atual), senão vazio.
 - relacoes: ligações entre duas entidades citadas, usando os nomes das entidades.

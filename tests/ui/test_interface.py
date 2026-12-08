@@ -6,7 +6,7 @@ from datetime import date
 
 import pytest
 from fixtures.fake_ollama import FakeOllama
-from PySide6.QtCore import QtMsgType, qInstallMessageHandler
+from PySide6.QtCore import Q_ARG, QtMsgType, qInstallMessageHandler
 
 from struturaai.ui.app import build
 
@@ -204,8 +204,8 @@ def test_tela_de_memoria_grafo_detalhes_e_fontes(runtime, qtbot):
     qtbot.waitUntil(lambda: mem.center == deivis["id"], timeout=5000)
     # correção manual pela tela
     mem.updateFact(mem.detail["facts"][0]["id"], "Deivis prefere reuniões às 9h.")
-    qtbot.waitUntil(lambda: bool(mem.detail.get("facts")) and mem.detail["facts"][0]["text"] == "Deivis prefere reuniões às 9h.",
-                    timeout=5000)
+    qtbot.waitUntil(lambda: bool(mem.detail.get("facts"))
+                    and mem.detail["facts"][0]["text"] == "Deivis prefere reuniões às 9h.", timeout=5000)
     # busca
     mem.search("reuniões")
     qtbot.waitUntil(lambda: not mem.searching and bool(mem.results), timeout=15000)
@@ -272,4 +272,30 @@ def test_setores_pessoas_e_projetos(runtime, qtbot):
     assert runtime.chat.send("Anote: a Clínica Sorriso quer o orçamento até sexta")
     qtbot.waitUntil(lambda: runtime.chat.currentId != "" and runtime.chat.currentSpaceId == space_id, timeout=10000)
     qtbot.waitUntil(lambda: not runtime.chat.streaming, timeout=10000)
+    assert not qml_errors(runtime), qml_errors(runtime)
+
+
+def test_visao_geral_e_busca_global(runtime, qtbot):
+    """Fase 9: a Visão geral mostra o dia e a busca global (Ctrl+K) abre o item na tela dele."""
+    from PySide6.QtCore import QObject
+
+    home, org = runtime.home, runtime.org
+    win = runtime.window()
+    values = {"title": "Ligar para a Padaria", "due_day": date.today().isoformat()}
+    runtime.link.call("tasks.create", {"values": values}, lambda v, e: None)
+    qtbot.waitUntil(lambda: any(t["title"] == "Ligar para a Padaria" for t in home.overview.get("tasks_today", [])),
+                    timeout=8000)
+    win.setProperty("section", 0)
+    qtbot.wait(200)
+    search = win.findChild(QObject, "globalSearch")
+    search.open()
+    qtbot.wait(100)
+    home.search("padaria")
+    qtbot.waitUntil(lambda: not home.searching and len(home.results) >= 2, timeout=5000)
+    kinds = {r["type"] for r in home.results}
+    assert {"organization", "task"} <= kinds, home.results
+    target = next(r for r in home.results if r["type"] == "organization")
+    win.metaObject().invokeMethod(win, "openItem", Q_ARG("QVariant", target))
+    qtbot.waitUntil(lambda: win.property("section") == 4 and org.contactId == target["id"], timeout=3000)
+    search.close()
     assert not qml_errors(runtime), qml_errors(runtime)

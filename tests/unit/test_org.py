@@ -187,3 +187,18 @@ def test_sugestao_de_espaco(org, mem):
     assert org.space_suggestions()[0]["title"] == "Campanha de Natal"
     org.create_space("Campanha de Natal", kind="project", entity_id=p["id"])
     assert org.space_suggestions() == []
+
+
+def test_mesclar_cadastros_leva_projetos_contatos_e_espaco(mem, org, conn):
+    a = org.create_contact_entity("organization", "Clínica Sorriso", contacts=[{"value": "contato@sorriso.com"}])
+    b = org.create_contact_entity("organization", "Clinica Sorriso Ltda", contacts=[{"value": "(41) 3333-4444"}])
+    p = org.create_project("Site", client_id=b["id"])
+    sp = org.create_space("Sorriso", kind="client", entity_id=b["id"])
+    payload = mem.merge(a["id"], b["id"], actor="user")
+    assert org.project(p["id"])["client_id"] == a["id"]
+    assert {c["value"] for c in org.contact_points(a["id"])} >= {"contato@sorriso.com", "(41) 3333-4444"}
+    assert org.space(sp["id"])["entity_id"] == a["id"]
+    mem.unmerge(payload)
+    assert org.project(p["id"])["client_id"] == b["id"]
+    assert org.space(sp["id"])["entity_id"] == b["id"]
+    assert [c["value"] for c in org.contact_points(b["id"])] == ["(41) 3333-4444"]

@@ -22,6 +22,7 @@ from struturaai.core.ai.tools import (
     research_tools,
     system_tools,
     task_tools,
+    windows_tools,
 )
 from struturaai.core.ai.tools.base import ToolContext, ToolError, ToolExecutor, ToolRegistry
 from struturaai.core.content import rpc as content_rpc
@@ -37,6 +38,7 @@ from struturaai.core.memory import rpc as memory_rpc
 from struturaai.core.memory.service import MemoryService
 from struturaai.core.org import rpc as org_rpc
 from struturaai.core.org.service import OrgService
+from struturaai.core.overview import OverviewService
 from struturaai.core.repositories.ai_profiles import AiProfileRepository
 from struturaai.core.repositories.conversations import ConversationRepository, NotFoundError
 from struturaai.core.repositories.operations import OperationRepository
@@ -124,8 +126,11 @@ class CoreApp:
         task_tools.register(self.tools, self.productivity)
         calendar_tools.register(self.tools, self.productivity)
         self.content = ContentStore(self.memory.store)
+        self.overview = OverviewService(self.db, self.productivity, self.org, self.content)
         content_tools.register(self.tools, self.content, self._content_changed, self.memory.scope_for)
         document_tools.register(self.tools, self.documents)
+        # ações no Windows (Fase 9): só dentro das pastas autorizadas, com permissão e desfazer
+        windows_tools.register(self.tools, lambda: [r["path"] for r in self.documents.roots()])
         research_tools.register(self.tools, self.research, self.bus)
 
         self.server = RpcServer(self.pipe, self.authkey, loop, self.bus)
@@ -211,6 +216,8 @@ class CoreApp:
         r("actions.decide", self._actions_decide)
         r("actions.undo", self._actions_undo)
         r("jobs.stats", self._jobs_stats)
+        r("overview.get", self._overview_get)
+        r("search.global", self._search_global)
         memory_rpc.register(self.server, self.memory, self._user_action)
         org_rpc.register(self.server, self.org, self._user_action)
         voice_rpc.register(self.server, self.voice)
@@ -225,6 +232,14 @@ class CoreApp:
         self.bus.emit("content.changed", {"reason": reason})
         self.memory.changed("content")
         self.jobs.wake()
+
+    async def _overview_get(self, _: dict) -> dict:
+        return self.overview.get()
+
+    async def _search_global(self, params: dict) -> dict:
+        types = params.get("types")
+        return self.overview.search(str(params.get("query", "")), limit=int(params.get("limit", 40)),
+                                    types=list(types) if isinstance(types, list) and types else None)
 
     async def _ping(self, _: dict) -> dict:
         return {"pong": True, "pid": os.getpid()}

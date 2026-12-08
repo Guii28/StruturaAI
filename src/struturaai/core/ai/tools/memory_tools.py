@@ -118,7 +118,8 @@ def register(registry: ToolRegistry, memory: MemoryService) -> None:
         except NotFound as exc:
             raise ToolError("Memória não encontrada.") from exc
         except LockedError as exc:
-            raise ToolError("Essa informação foi corrigida pelo próprio usuário e não pode ser alterada pela IA.") from exc
+            raise ToolError(
+                "Essa informação foi corrigida pelo próprio usuário e não pode ser alterada pela IA.") from exc
         memory.changed("tool")
         return ToolOutcome({"id": a.memoria_id, "texto_anterior": before["text"], "texto": a.novo_texto},
                            undo={"id": a.memoria_id, "text": before["text"], "locked": before["locked_fields"]})

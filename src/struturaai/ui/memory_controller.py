@@ -432,7 +432,8 @@ class MemoryController(QObject):
 
     @Slot(str, str)
     def merge(self, keep: str, other: str) -> None:
-        self._do("memory.merge", {"keep": keep, "merge": other}, "Cadastros mesclados. Você pode desfazer no histórico.",
+        self._do("memory.merge", {"keep": keep, "merge": other},
+                 "Cadastros mesclados. Você pode desfazer no histórico.",
                  lambda v: self.select(keep))
 
     @Slot()

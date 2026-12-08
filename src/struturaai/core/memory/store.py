@@ -20,6 +20,10 @@ from struturaai.shared.ids import new_id
 from struturaai.shared.timeutil import utc_now_iso
 
 ENTITY_TYPES = ("person", "organization", "project", "place", "topic")
+# referências a pessoas e empresas em tabelas das outras fases (tabela, coluna, chave); a mesclagem as move
+_ENTITY_REFS = (("project", "client_org_id", "node_id"), ("content_item", "client_org_id", "node_id"),
+                ("content_item", "owner_person_id", "node_id"), ("contact_point", "owner_id", "id"),
+                ("space", "entity_id", "node_id"))
 TYPE_LABELS = {
     "person": "Pessoa", "organization": "Empresa", "project": "Projeto", "place": "Local", "topic": "Assunto",
     "memory": "Memória", "conversation": "Conversa", "space": "Espaço", "task": "Tarefa", "event": "Evento",
@@ -279,7 +283,8 @@ class MemoryStore:
                           {"status": "superseded", "by": nid}, actor, operation_id)
             if subject_id:
                 self.conn.execute(
-                    "INSERT INTO edge(id, src_id, dst_id, rel_type, created_by, created_at, confidence, source_node_id) "
+                    "INSERT INTO edge(id, src_id, dst_id, rel_type, created_by, created_at, "
+                    "confidence, source_node_id) "
                     "VALUES (?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING",
                     (new_id(), nid, subject_id, "about", actor, now, confidence, None))
             self._log("memory_item", nid, "insert", None,
@@ -352,8 +357,9 @@ class MemoryStore:
                 f"UPDATE node SET locked_fields=?, updated_by=?, updated_at=?, verified=?{title_sql} WHERE id=?",
                 (_j(sorted(locked)), actor, now, int(actor == "user" or before["verified"]), *title_args, node_id))
             if "subject_id" in after:
-                self.conn.execute("UPDATE edge SET deleted_at=? WHERE src_id=? AND rel_type='about' AND deleted_at IS NULL",
-                                  (now, node_id))
+                self.conn.execute(
+                    "UPDATE edge SET deleted_at=? WHERE src_id=? AND rel_type='about' "
+                    "AND deleted_at IS NULL", (now, node_id))
                 if after["subject_id"]:
                     self.conn.execute(
                         "INSERT INTO edge(id, src_id, dst_id, rel_type, created_by, created_at) VALUES (?,?,?,?,?,?) "
@@ -379,7 +385,8 @@ class MemoryStore:
                 self.conn.execute("UPDATE node SET verified=1, updated_by=?, updated_at=? WHERE id=?",
                                   (actor, now, node_id))
             else:
-                self.conn.execute("UPDATE memory_item SET status='rejected', valid_to=? WHERE node_id=?", (now, node_id))
+                self.conn.execute(
+                    "UPDATE memory_item SET status='rejected', valid_to=? WHERE node_id=?", (now, node_id))
                 self.conn.execute("DELETE FROM fts_node WHERE node_id=?", (node_id,))
             self._log("memory_item", node_id, "update", {"status": m["status"]},
                       {"status": "active" if accept else "rejected"}, actor)
@@ -421,8 +428,10 @@ class MemoryStore:
 
     def edge(self, edge_id: str) -> dict[str, Any]:
         r = self.conn.execute(
-            "SELECT e.*, t.label_pt, a.title AS src_title, a.type AS src_type, b.title AS dst_title, b.type AS dst_type "
-            "FROM edge e JOIN rel_type t ON t.code=e.rel_type JOIN node a ON a.id=e.src_id JOIN node b ON b.id=e.dst_id "
+            "SELECT e.*, t.label_pt, a.title AS src_title, a.type AS src_type, "
+            "b.title AS dst_title, b.type AS dst_type "
+            "FROM edge e JOIN rel_type t ON t.code=e.rel_type JOIN node a ON a.id=e.src_id "
+            "JOIN node b ON b.id=e.dst_id "
             "WHERE e.id=?", (edge_id,)).fetchone()
         if r is None:
             raise NotFound(edge_id)
@@ -451,7 +460,8 @@ class MemoryStore:
         out = []
         for r in rows:
             outgoing = r["src_id"] == node_id
-            out.append({"id": r["id"], "rel": r["rel_type"], "label": r["label_pt"] if outgoing else (r["inv_label"] or r["label_pt"]),
+            out.append({"id": r["id"], "rel": r["rel_type"],
+                        "label": r["label_pt"] if outgoing else (r["inv_label"] or r["label_pt"]),
                         "other_id": r["other_id"], "other_title": r["other_title"], "other_type": r["other_type"],
                         "other_type_label": TYPE_LABELS.get(r["other_type"], r["other_type"]),
                         "created_by": r["created_by"]})
@@ -467,7 +477,8 @@ class MemoryStore:
         """Subgrafo carregado sob demanda: vizinhança de um nó (1–2 níveis) ou visão geral
         com os nós mais conectados. Nunca carrega o grafo inteiro."""
         hidden = () if include_memories else ("memory",)
-        type_ok = (lambda t: (not types or t in types) and t not in hidden)
+        def type_ok(t):
+            return (not types or t in types) and t not in hidden
         if center:
             self._node_row(center)
             ids = {center}
@@ -585,6 +596,7 @@ class MemoryStore:
             if not k["summary"] and m["summary"]:
                 self.conn.execute("UPDATE node SET summary=? WHERE id=?", (m["summary"], keep))
                 payload["summary_copied"] = True
+            payload["refs"] = self._move_refs(merge, keep)
             self.conn.execute("UPDATE node SET deleted_at=?, updated_at=? WHERE id=?", (now, now, merge))
             self.conn.execute("DELETE FROM fts_node WHERE node_id=?", (merge,))
             self.conn.execute("UPDATE merge_suggestion SET status='merged', resolved_at=? WHERE status='open' AND "
@@ -609,9 +621,25 @@ class MemoryStore:
                 self.conn.execute("DELETE FROM alias WHERE node_id=? AND alias_normalized=?", (keep, normalize(a)))
             if payload.get("summary_copied"):
                 self.conn.execute("UPDATE node SET summary=NULL WHERE id=?", (keep,))
+            for table, col, key_col, key in payload.get("refs", []):
+                if (table, col, key_col) in _ENTITY_REFS:
+                    self.conn.execute(f"UPDATE {table} SET {col}=? WHERE {key_col}=?", (merge, key))
             self._log("node", keep, "update", None, {"unmerged": merge}, actor)
             self._reindex(keep)
             self._reindex(merge)
+
+    def _move_refs(self, old: str, new: str) -> list[list[str]]:
+        """Cadastros de outras telas (projetos, conteúdos, contatos, espaços) passam a apontar para `new`."""
+        moved: list[list[str]] = []
+        for table, col, key_col in _ENTITY_REFS:
+            try:
+                keys = [r[0] for r in self.conn.execute(f"SELECT {key_col} FROM {table} WHERE {col}=?", (old,))]
+            except sqlite3.OperationalError:   # tabela de uma fase ainda não instalada
+                continue
+            for key in keys:
+                self.conn.execute(f"UPDATE {table} SET {col}=? WHERE {key_col}=?", (new, key))
+                moved.append([table, col, key_col, key])
+        return moved
 
     # ------------------------------------------------------------------ índice textual
     def _reindex(self, node_id: str) -> None:

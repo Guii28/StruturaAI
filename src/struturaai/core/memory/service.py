@@ -201,8 +201,9 @@ class MemoryService:
                       "com outros clientes ou espaços, a não ser que o usuário peça.") if scope and scope.title else ""
         if not cfg["memory.use_in_chat"] or not worth_extracting(text):
             return space_line, []
-        if not self.conn.execute("SELECT 1 FROM memory_item LIMIT 1").fetchone() and                 not self.conn.execute("SELECT 1 FROM node WHERE type IN ('person','organization','project',"
-                                      "'place','topic') AND deleted_at IS NULL LIMIT 1").fetchone():
+        if not self.conn.execute("SELECT 1 FROM memory_item LIMIT 1").fetchone() and not self.conn.execute(
+                "SELECT 1 FROM node WHERE type IN ('person','organization','project',"
+                "'place','topic') AND deleted_at IS NULL LIMIT 1").fetchone():
             return space_line, []
         try:
             block, hits = await self.search.context_for(text, limit=cfg["memory.context_items"],
