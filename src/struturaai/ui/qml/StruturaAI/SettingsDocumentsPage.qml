@@ -59,8 +59,8 @@ ColumnLayout {
     }
     SettingRow {
         title: "Leitura de imagens (OCR)"
-        description: page.stats.ocr ? "Motor em uso: " + page.stats.ocr
-                     : "Nenhum motor de OCR escolhido ainda; imagens e PDFs digitalizados são achados só pelo nome"
+        description: page.stats.ocr ? "Motor em uso: " + page.stats.ocr + ". Roda no seu computador."
+                     : "O OCR do Windows não está disponível neste computador; imagens e PDFs digitalizados são achados só pelo nome"
     }
 
     Divider { Layout.fillWidth: true }
@@ -69,8 +69,8 @@ ColumnLayout {
     SettingRow {
         title: "Permitir pesquisa na internet"
         description: page.providers.length === 0
-                     ? "O provedor de pesquisa ainda não foi escolhido, por isso esta opção está indisponível. Nada é enviado para a internet."
-                     : "O assistente pode pesquisar na internet, respeitando a central de permissões. Escolha o provedor abaixo."
+                     ? "Nenhum provedor de pesquisa disponível. Nada é enviado para a internet."
+                     : "O assistente pode pesquisar na internet, respeitando a central de permissões. Só o texto da consulta é enviado."
         AppSwitch {
             objectName: "researchSwitch"
             enabled: page.providers.length > 0
@@ -82,7 +82,7 @@ ColumnLayout {
     SettingRow {
         visible: page.providers.length > 0
         title: "Provedor de pesquisa"
-        description: "Recebe o texto de cada consulta."
+        description: "Recebe o texto de cada consulta. O DuckDuckGo é gratuito e não pede chave nem conta."
         AppComboBox {
             width: 220
             model: page.providers

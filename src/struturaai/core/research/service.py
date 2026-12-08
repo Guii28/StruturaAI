@@ -13,7 +13,8 @@ from typing import Any
 from struturaai.core.documents.sources import SourceLog
 from struturaai.core.memory.service import MemoryService
 from struturaai.core.repositories.settings import SettingsRepository
-from struturaai.core.research.provider import PROVIDERS, SearchError, SearchProvider
+from struturaai.core.research.duckduckgo import DuckDuckGo
+from struturaai.core.research.provider import SearchError, SearchProvider
 from struturaai.core.research.reader import read_page
 
 PAGE_CHARS = 2500
@@ -22,13 +23,17 @@ PAGES_READ = 3
 Reader = Callable[[str], Awaitable[str]]
 
 
+def default_providers() -> dict[str, SearchProvider]:
+    return {p.code: p for p in (DuckDuckGo(),)}
+
+
 class ResearchService:
     def __init__(self, settings: SettingsRepository, memory: MemoryService, sources: SourceLog,
                  providers: dict[str, SearchProvider] | None = None, reader: Reader = read_page) -> None:
         self.settings = settings
         self.memory = memory
         self.sources = sources
-        self.providers = PROVIDERS if providers is None else providers
+        self.providers = default_providers() if providers is None else providers
         self._reader = reader
 
     def provider(self) -> SearchProvider | None:

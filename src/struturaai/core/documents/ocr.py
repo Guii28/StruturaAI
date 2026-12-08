@@ -1,8 +1,8 @@
 """Contrato do motor de OCR.
 
-Nenhum motor está ligado ainda: a escolha depende do usuário. Sem motor, imagens e PDFs
-digitalizados são listados com o estado "precisa de OCR" e podem ser achados pelo nome.
-Um motor novo só precisa implementar `OcrEngine` e ser passado ao `DocumentService`.
+O motor em uso é o do Windows (`windows_ocr.py`). Sem motor, imagens e PDFs digitalizados são
+listados com o estado "precisa de OCR" e podem ser achados pelo nome. Um motor novo só precisa
+implementar `OcrEngine` e ser passado ao `DocumentService`.
 """
 
 from __future__ import annotations

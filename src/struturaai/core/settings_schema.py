@@ -70,7 +70,7 @@ class AppSettings(BaseModel):
     documents_rescan_minutes: int = Field(30, ge=0, le=1440)   # 0 = só quando pedir
     # Pesquisa na internet
     research_enabled: bool = False
-    research_provider: str = Field("", max_length=40)
+    research_provider: str = Field("duckduckgo", max_length=40)
     research_max_results: int = Field(5, ge=1, le=10)
     # Backup
     backup_auto_enabled: bool = True

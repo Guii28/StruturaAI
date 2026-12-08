@@ -11,10 +11,14 @@ import re
 import time
 
 import pytest
+from PIL import Image
 from tests_helpers import Core
 from unit.test_documents import make_pdf
 
+from struturaai.core.documents import windows_ocr
 from struturaai.shared.ipc.protocol import RpcError
+
+OCR = windows_ocr.create()
 
 EMBED = "nomic-embed-text:latest"
 MULTA = "A multa por rescisao antecipada equivale a tres alugueis"
@@ -57,7 +61,7 @@ def folder(tmp_path):
     d.mkdir()
     make_pdf(d / "contrato_aluguel.pdf", ["Contrato de locacao do imovel comercial", MULTA])
     (d / "receita.txt").write_text("Bolo de cenoura com cobertura de chocolate.", encoding="utf-8")
-    (d / "foto.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    Image.new("RGB", (200, 80), "white").save(d / "foto.png")      # imagem sem nenhum texto
     (d / "quebrado.docx").write_bytes(b"lixo")
     return d
 
@@ -96,7 +100,7 @@ def test_autorizar_indexar_e_buscar_com_pagina(core, folder, fake):
     assert root["operation_id"] and root["name"] == "arquivos"
     docs = _docs(core)
     assert {t: d["status"] for t, d in docs.items()} == {
-        "contrato_aluguel.pdf": "indexed", "receita.txt": "indexed", "foto.png": "needs_ocr",
+        "contrato_aluguel.pdf": "indexed", "receita.txt": "indexed", "foto.png": "no_text" if OCR else "needs_ocr",
         "quebrado.docx": "error"}
     assert docs["contrato_aluguel.pdf"]["page_count"] == 2 and docs["quebrado.docx"]["error"]
 
@@ -110,7 +114,7 @@ def test_autorizar_indexar_e_buscar_com_pagina(core, folder, fake):
 
     # vetores dos trechos em segundo plano, com o prefixo do nomic
     st = _wait(lambda: (s := core.call("documents.status")["stats"])["embedded"] >= s["chunks"] > 0 and s)
-    assert st["embedding_model"] == EMBED and st["ocr"] is None
+    assert st["embedding_model"] == EMBED and st["ocr"] == (OCR.label if OCR else None)
     inputs = [i for x in fake.requests if x["path"] == "/api/embed" for i in x["body"]["input"]]
     assert any(i.startswith("search_document: contrato_aluguel.pdf") for i in inputs)
     assert "significado" in core.call("documents.search", {"query": "multa rescisao antecipada alugueis"})[0]["why"]
@@ -277,12 +281,13 @@ def test_ferramentas_de_documentos_pelo_chat(core, folder, fake):
 
 
 def test_configuracoes_da_pesquisa(core):
-    assert core.call("research.status") == {"enabled": False, "available": False, "providers": []}
+    ddg = [{"code": "duckduckgo", "label": "DuckDuckGo (grátis, sem chave)", "configured": True}]
+    assert core.call("research.status") == {"enabled": False, "available": False, "providers": ddg}
     values = core.call("settings.get")
-    assert values["research.enabled"] is False and values["research.provider"] == ""
+    assert values["research.enabled"] is False and values["research.provider"] == "duckduckgo"
     core.call("settings.set", {"values": {"research.enabled": True, "research.provider": "inexistente",
                                           "research.max_results": 3}})
-    assert core.call("research.status") == {"enabled": True, "available": False, "providers": []}
+    assert core.call("research.status") == {"enabled": True, "available": False, "providers": ddg}
     for bad in ({"research.max_results": 0}, {"research.max_results": 50}):
         with pytest.raises(RpcError):
             core.call("settings.set", {"values": bad})

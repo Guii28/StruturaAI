@@ -176,9 +176,9 @@ def test_pagina_de_configuracoes(runtime, qtbot):
     screen.setProperty("page", len(pages) - 1)
     qtbot.wait(300)
     qtbot.waitUntil(lambda: bool(runtime.documents.research), timeout=5000)
-    assert runtime.documents.researchProviders == []
+    assert [p["code"] for p in runtime.documents.researchProviders] == ["duckduckgo"]
     switch = screen.findChild(QObject, "researchSwitch")
-    assert switch is not None and not switch.property("enabled") and not switch.property("checked")
+    assert switch is not None and switch.property("enabled") and not switch.property("checked")
     runtime.app_ctrl.setSetting("documents.rescan_minutes", 0)
     qtbot.waitUntil(lambda: runtime.app_ctrl.settings["documents.rescan_minutes"] == 0, timeout=5000)
     qtbot.wait(150)
