@@ -3,6 +3,7 @@ leitor de páginas e pesquisa na internet (com provedor e leitor falsos)."""
 
 from __future__ import annotations
 
+import sqlite3
 import asyncio
 import os
 import subprocess
@@ -428,3 +429,21 @@ def test_pesquisa_desligada_por_padrao_e_ferramenta_oculta(conn):
     assert not research.available()
     apply({"research.enabled": False})
     assert names() == set()
+
+
+def test_conversa_de_um_espaco_nao_ve_documentos_de_outro():
+    from struturaai.core.documents.service import DocumentService
+    from struturaai.core.memory.search import Scope
+
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    conn.execute("CREATE TABLE node(id TEXT, space_id TEXT)")
+    conn.execute("CREATE TABLE edge(src_id TEXT, dst_id TEXT, rel_type TEXT, deleted_at TEXT)")
+    conn.executemany("INSERT INTO node VALUES (?,?)",
+                     [("do_espaco", "s1"), ("de_outro", "s2"), ("geral", None), ("projeto_alheio", None)])
+    conn.execute("INSERT INTO edge VALUES ('projeto_alheio', 'p2', 'attached_to', NULL)")
+    service = DocumentService.__new__(DocumentService)
+    service.conn = conn
+    scope = Scope("s1", {"s1"}, "Cliente A")
+    assert [d for d in ("do_espaco", "de_outro", "geral", "projeto_alheio") if service.in_scope(d, scope)] == [
+        "do_espaco", "geral"]
