@@ -12,8 +12,10 @@ from typing import Any
 from struturaai import __version__
 from struturaai.core.ai.permissions import PermissionService
 from struturaai.core.ai.router import Router
-from struturaai.core.ai.tools import conversation_tools, memory_tools, org_tools, system_tools
+from struturaai.core.ai.tools import content_tools, conversation_tools, memory_tools, org_tools, system_tools
 from struturaai.core.ai.tools.base import ToolContext, ToolError, ToolExecutor, ToolRegistry
+from struturaai.core.content import rpc as content_rpc
+from struturaai.core.content.store import ContentStore
 from struturaai.core.db.backup import BackupError, create_backup, list_backups, rotate_backups
 from struturaai.core.db.connection import open_database
 from struturaai.core.db.migrate import current_version, migrate
@@ -93,6 +95,8 @@ class CoreApp:
         self.org = OrgService(self.db, self.bus, self.memory)
         org_tools.register(self.tools, self.org)
         self.voice = VoiceService(self.bus, self.settings, self.paths)
+        self.content = ContentStore(self.memory.store)
+        content_tools.register(self.tools, self.content, self._content_changed, self.memory.scope_for)
 
         self.server = RpcServer(self.pipe, self.authkey, loop, self.bus)
         self._register_handlers()
@@ -176,8 +180,14 @@ class CoreApp:
         memory_rpc.register(self.server, self.memory, self._user_action)
         org_rpc.register(self.server, self.org, self._user_action)
         voice_rpc.register(self.server, self.voice)
+        content_rpc.register(self.server, self.content, self._content_changed, self._user_action)
         r("backup.create", self._backup_create)
         r("backup.list", self._backup_list)
+
+    def _content_changed(self, reason: str) -> None:
+        self.bus.emit("content.changed", {"reason": reason})
+        self.memory.changed("content")
+        self.jobs.wake()
 
     async def _ping(self, _: dict) -> dict:
         return {"pong": True, "pid": os.getpid()}

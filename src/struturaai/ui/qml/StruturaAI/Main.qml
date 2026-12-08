@@ -45,8 +45,7 @@ ApplicationWindow {
                 description: "Projetos com responsáveis, prazos, status configuráveis e visualizações em lista, kanban e calendário." }
             PlaceholderScreen { title: "Tarefas"; phase: "Fase 5"
                 description: "Tarefas e subtarefas com prazos, prioridades e visões de hoje, semana e atrasadas, criadas também por comandos naturais." }
-            PlaceholderScreen { title: "Conteúdo"; phase: "Fase 6"
-                description: "Calendário editorial e kanban de produção para vídeos, campanhas e publicações de cada cliente." }
+            ContentScreen {}
             PlaceholderScreen { title: "Calendário"; phase: "Fase 5"
                 description: "Agenda própria com lembretes, repetições e sincronização opcional com o Google Agenda." }
             PlaceholderScreen { title: "Documentos"; phase: "Fase 7"

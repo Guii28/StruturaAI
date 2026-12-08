@@ -18,6 +18,7 @@ from struturaai import APP_NAME, __version__
 from struturaai.shared.logging_setup import setup_logging
 from struturaai.shared.paths import DataPaths, package_dir
 from struturaai.ui.ai_controllers import ActionsController, AiController, PermissionsController
+from struturaai.ui.content_controller import ContentController
 from struturaai.ui.controllers import AppController, BackupController, ChatController, OllamaController
 from struturaai.ui.core_link import CoreLink
 from struturaai.ui.floating.controller import AssistantController
@@ -129,10 +130,11 @@ def build(argv: list[str], data_dir: Path | None = None, single_instance: bool =
         "actions": ActionsController(link, app_ctrl),
         "memory": MemoryController(link, app_ctrl),
         "voice": VoiceController(link, app_ctrl),
+        "content": ContentController(link, app_ctrl),
     }
     qml_names = {"app_ctrl": "App", "ollama": "Ollama", "chat": "Chat", "backups": "Backups", "ai": "Ai",
                  "permissions": "Permissions", "actions": "Actions", "memory": "Memory",
-                 "voice": "Voice"}
+                 "voice": "Voice", "content": "Content"}
 
     engine = QQmlApplicationEngine()
     engine.addImportPath(str(UI_DIR / "qml"))
