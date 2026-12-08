@@ -3,9 +3,9 @@ leitor de páginas e pesquisa na internet (com provedor e leitor falsos)."""
 
 from __future__ import annotations
 
-import sqlite3
 import asyncio
 import os
+import sqlite3
 import subprocess
 from pathlib import Path
 
