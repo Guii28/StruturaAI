@@ -45,6 +45,14 @@ opcional com o Google Agenda.
 Com a tela de consentimento em "Teste", o Google encerra a autorização depois de 7 dias e é preciso
 conectar de novo. Publicar o app ("Em produção") evita isso.
 
+## Custo
+
+Nada nesta frente usa API paga. Tarefas, calendário, lembretes e datas rodam no computador. O Google Agenda é
+opcional e hoje é gratuito; o Google anunciou cobrança, a partir de abril de 2027, apenas para o que passar de
+1 milhão de requisições por dia
+(<https://developers.google.com/workspace/calendar/api/guides/quotas>). Não é preciso ativar faturamento nem
+cadastrar cartão para conectar.
+
 ## Limitações
 
 - A sincronização foi testada apenas contra um servidor simulado; falta testar com uma conta real.
