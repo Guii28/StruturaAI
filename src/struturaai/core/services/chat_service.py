@@ -220,15 +220,15 @@ class ChatService:
             memory_block = ""
             if self._memory is not None:
                 self._bus.emit("chat.started", {**base, "phase": "memory"})
-                memory_block, hits = await self._memory.context_for(text, cid)
-                if self._documents is not None:   # documentos têm fonte própria, com a página
-                    hits = [h for h in hits if h.type != "document"]
+                # documentos têm fonte própria, com a página; ficam fora do bloco para o [n] bater com as fontes
+                skip = ("document",) if self._documents is not None else ()
+                memory_block, hits = await self._memory.context_for(text, cid, exclude_types=skip)
                 if hits:
                     meta["sources"] = self._memory.record_sources(mid, hits)
                     self._bus.emit("chat.sources", {**base, "sources": meta["sources"]})
 
             if self._documents is not None:
-                block = await self._documents.context_for(text, decision.function, mid)
+                block = await self._documents.context_for(text, decision.function, mid, cid)
                 if block:
                     memory_block = f"{memory_block}\n\n{block}".strip()
                     found = self._documents.sources.list(mid)

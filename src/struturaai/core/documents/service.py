@@ -14,7 +14,7 @@ import logging
 import os
 import re
 import sqlite3
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
 
@@ -28,6 +28,7 @@ from struturaai.core.documents.ocr import OcrEngine
 from struturaai.core.documents.search import DocHit, DocumentSearch, citation
 from struturaai.core.documents.sources import SourceLog
 from struturaai.core.events import EventBus
+from struturaai.core.memory.search import Scope
 from struturaai.core.memory.store import MemoryStore, NotFound
 from struturaai.core.memory.text import normalize
 from struturaai.core.memory.vectors import EmbeddingService, content_hash
@@ -64,6 +65,7 @@ class DocumentService:
         self.ocr = ocr
         self.search = DocumentSearch(conn, vectors)
         self.sources = SourceLog()
+        self.scope_resolver: Callable[[str | None, str], Scope | None] | None = None   # isolamento por espaço
         self._task: asyncio.Task | None = None
         jobs.register(SCAN_JOB, self._job_scan)
         jobs.register(INDEX_JOB, self._job_index)
@@ -129,12 +131,8 @@ class DocumentService:
         key = files.path_key(folder)
         if project_id:
             self._check_project(project_id)
-        existing = None
-        for r in self.conn.execute("SELECT id, path, path_key, recursive, removed_at FROM authorized_root"):
-            if r["path_key"] == key:
-                existing = r
-            elif r["removed_at"] is None and (files.is_within(folder, r["path"]) or files.is_within(r["path"], folder)):
-                raise ValueError(f"Essa pasta se sobrepõe a uma já autorizada: {r['path']}")
+        existing = self.conn.execute("SELECT id, removed_at FROM authorized_root WHERE path_key=?", (key,)).fetchone()
+        self._check_overlap(folder, existing["id"] if existing is not None else None)
         if existing is not None and existing["removed_at"] is None:
             raise ValueError("Essa pasta já está autorizada.")
         globs = orjson.dumps(exclude_globs or []).decode()
@@ -151,6 +149,7 @@ class DocumentService:
                     "INSERT INTO authorized_root(id, path, path_key, recursive, exclude_globs, space_id, project_id, "
                     "added_at) VALUES (?,?,?,?,?,?,?,?)",
                     (rid, str(folder), key, int(recursive), globs, space_id, project_id, utc_now_iso()))
+            self._adopt(rid, str(folder))
         self._enqueue_scan(rid)
         self.changed("root_added")
         return self.root(rid)
@@ -164,15 +163,35 @@ class DocumentService:
                     "SELECT d.node_id FROM document d JOIN node n ON n.id=d.node_id WHERE d.root_id=? "
                     "AND n.deleted_at IS NULL", (root_id,)).fetchall():
                 self._mark_missing(d[0])
+            # também o texto dos documentos que o usuário tinha excluído do índice
+            self.conn.execute("DELETE FROM doc_chunk WHERE document_id IN "
+                              "(SELECT node_id FROM document WHERE root_id=?)", (root_id,))
+            self.conn.execute("UPDATE document SET file_hash=NULL, index_status='pending' WHERE root_id=? "
+                              "AND index_status<>'missing'", (root_id,))
         self.changed("root_removed")
         return {"root_id": root_id, "path": r["path"]}
 
     def restore_root(self, root_id: str) -> None:
-        self._root_row(root_id, include_removed=True)
+        folder = self._root_row(root_id, include_removed=True)["path"]
+        self._check_overlap(folder, root_id)
         with transaction(self.conn):
             self.conn.execute("UPDATE authorized_root SET removed_at=NULL WHERE id=?", (root_id,))
+            self._adopt(root_id, folder)
         self._enqueue_scan(root_id)
         self.changed("root_added")
+
+    def _check_overlap(self, folder: str | Path, own_id: str | None) -> None:
+        for r in self.conn.execute("SELECT id, path FROM authorized_root WHERE removed_at IS NULL"):
+            if r["id"] != own_id and (files.is_within(folder, r["path"]) or files.is_within(r["path"], folder)):
+                raise ValueError(f"Essa pasta se sobrepõe a uma já autorizada: {r['path']}")
+
+    def _adopt(self, root_id: str, folder: str) -> None:
+        """Arquivos já conhecidos por uma autorização retirada (pasta pai ou filha) passam para esta."""
+        rows = self.conn.execute(
+            "SELECT d.node_id, d.path FROM document d JOIN authorized_root r ON r.id=d.root_id "
+            "WHERE r.removed_at IS NOT NULL AND r.id<>?", (root_id,)).fetchall()
+        self.conn.executemany("UPDATE document SET root_id=? WHERE node_id=?",
+                              [(root_id, d["node_id"]) for d in rows if files.is_within(d["path"], folder)])
 
     def set_root_project(self, root_id: str, project_id: str | None) -> dict[str, Any]:
         r = self._root_row(root_id)
@@ -268,6 +287,7 @@ class DocumentService:
             return
         queue: list[str] = []
         added = 0
+        max_bytes = self.settings.get_all()["documents.max_file_mb"] * 1024 * 1024
         for key, f in present.items():
             doc = known.get(key)
             if doc is None and key in moved:
@@ -285,7 +305,8 @@ class DocumentService:
             elif doc["deleted_at"]:
                 continue                     # o usuário excluiu este documento do índice
             elif (doc["index_status"] == "pending" or doc["size"] != f.size or abs(doc["mtime"] - f.mtime) > 0.001
-                    or (doc["index_status"] == "needs_ocr" and self.ocr is not None)):
+                    or (doc["index_status"] == "needs_ocr" and self.ocr is not None)
+                    or (doc["index_status"] == "too_large" and f.size <= max_bytes)):
                 queue.append(doc["node_id"])
         removed = 0
         moved_ids = {d["node_id"] for d in moved.values()}
@@ -419,7 +440,9 @@ class DocumentService:
         doc = self._live(did)
         if doc is None:
             return
-        known = doc["file_hash"]
+        # sem trechos guardados (erro, OCR novo, sem texto) o arquivo é lido de novo mesmo com o mesmo hash
+        has = self.conn.execute("SELECT 1 FROM doc_chunk WHERE document_id=? LIMIT 1", (did,)).fetchone()
+        known = doc["file_hash"] if has else None
         max_bytes = self.settings.get_all()["documents.max_file_mb"] * 1024 * 1024
         try:
             result = await asyncio.to_thread(self._read, doc["path"], doc["root_path"], known, max_bytes)
@@ -435,12 +458,9 @@ class DocumentService:
             return
         status = result["status"]
         if status == "unchanged":
-            has = self.conn.execute("SELECT 1 FROM doc_chunk WHERE document_id=? LIMIT 1", (did,)).fetchone()
             with transaction(self.conn):
-                self.conn.execute(
-                    "UPDATE document SET size=?, mtime=?, index_status=? WHERE node_id=?",
-                    (result["size"], result["mtime"], "indexed" if has else
-                     ("needs_ocr" if doc["ext"] not in (".txt", ".md", ".csv", ".docx", ".xlsx") else "no_text"), did))
+                self.conn.execute("UPDATE document SET size=?, mtime=?, index_status='indexed' WHERE node_id=?",
+                                  (result["size"], result["mtime"], did))
             self.changed("indexed", document_id=did)
             return
         with transaction(self.conn):
@@ -646,7 +666,29 @@ class DocumentService:
                 return True
         return False
 
-    async def context_for(self, text: str, function: str, message_id: str) -> str:
+    async def search_for_chat(self, query: str, conversation_id: str | None, limit: int) -> list[DocHit]:
+        """Busca usada pela IA: numa conversa de um espaço, não traz documentos de outros espaços."""
+        scope = self.scope_resolver(conversation_id, query) if self.scope_resolver else None
+        hits = await self.search.search(query, limit=limit * 4 if scope else limit,
+                                        semantic_min=self.settings.get_all()["memory.semantic_threshold"])
+        if scope:
+            hits = [h for h in hits if self.in_scope(h.document_id, scope)]
+        return hits[:limit]
+
+    def in_scope(self, document_id: str, scope: Scope) -> bool:
+        """Do espaço, ligado a algo dele, ou da biblioteca geral (sem espaço e sem ligação)."""
+        r = self.conn.execute("SELECT space_id FROM node WHERE id=?", (document_id,)).fetchone()
+        if r and r["space_id"]:
+            return r["space_id"] == scope.space_id or r["space_id"] in scope.ids
+        if document_id in scope.ids:
+            return True
+        targets = [x[0] for x in self.conn.execute(
+            "SELECT dst_id FROM edge WHERE src_id=? AND rel_type='attached_to' AND deleted_at IS NULL",
+            (document_id,))]
+        return not targets or any(t in scope.ids for t in targets)
+
+    async def context_for(self, text: str, function: str, message_id: str,
+                          conversation_id: str | None = None) -> str:
         """Bloco para o prompt do chat. As fontes ficam em `self.sources`."""
         cfg = self.settings.get_all()
         if (not cfg["documents.use_in_chat"] or self.permissions.mode("pesquisar_documentos") != "allow"
@@ -658,8 +700,7 @@ class DocumentService:
             return ("Nenhuma pasta foi autorizada ainda. Se a pergunta depender de arquivos do computador, diga ao "
                     "usuário para autorizar uma pasta na tela Documentos.")
         try:
-            hits = await self.search.search(text, limit=cfg["documents.context_chunks"],
-                                            semantic_min=cfg["memory.semantic_threshold"])
+            hits = await self.search_for_chat(text, conversation_id, cfg["documents.context_chunks"])
         except Exception:  # noqa: BLE001 - a busca nunca impede a resposta
             log.exception("falha ao consultar os documentos para o chat")
             return ""

@@ -96,6 +96,7 @@ class CoreApp:
                                     self.operations, self.conversations, self.jobs)
         self.documents = DocumentService(self.db, self.bus, self.settings, self.memory.store, self.memory.vectors,
                                          self.jobs, self.permissions, self.paths.root)
+        self.documents.scope_resolver = self.memory.scope_for
         self.research = ResearchService(self.settings, self.memory, self.documents.sources)
         self.chat = ChatService(self.bus, self.conversations, self.settings, self.ollama, self.ai,
                                 self.router, self.executor, self.memory,

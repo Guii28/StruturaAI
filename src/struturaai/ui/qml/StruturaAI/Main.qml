@@ -49,8 +49,7 @@ ApplicationWindow {
                 description: "Calendário editorial e kanban de produção para vídeos, campanhas e publicações de cada cliente." }
             PlaceholderScreen { title: "Calendário"; phase: "Fase 5"
                 description: "Agenda própria com lembretes, repetições e sincronização opcional com o Google Agenda." }
-            PlaceholderScreen { title: "Documentos"; phase: "Fase 7"
-                description: "Pastas autorizadas, leitura e indexação de PDFs, planilhas e textos, com busca semântica e citação da origem." }
+            DocumentsScreen {}
             SettingsScreen {}
         }
     }
@@ -61,6 +60,10 @@ ApplicationWindow {
     Connections {
         target: App
         function onToast(kind, text) { toast.show(kind, text) }
+    }
+    Connections {
+        target: Documents
+        function onOpenRequested() { window.go(9) }
     }
     Connections {
         target: Memory

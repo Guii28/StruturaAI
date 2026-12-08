@@ -17,7 +17,8 @@ Item {
         { title: "Backup", icon: "database" },
         { title: "Sobre", icon: "info" },
         { title: "Voz", icon: "mic" },
-        { title: "Assistente de desktop", icon: "assistant" }
+        { title: "Assistente de desktop", icon: "assistant" },
+        { title: "Documentos", icon: "documents" }
     ]
 
     RowLayout {
@@ -64,7 +65,7 @@ Item {
                 x: 48
                 y: 40
                 onLoaded: flick.contentY = 0
-                sourceComponent: [general, appearance, ollama, aiPage, memoryPage, permissionsPage, activityPage, backup, about, voicePage, assistantPage][root.page]
+                sourceComponent: [general, appearance, ollama, aiPage, memoryPage, permissionsPage, activityPage, backup, about, voicePage, assistantPage, documentsPage][root.page]
             }
         }
     }
@@ -332,6 +333,7 @@ Item {
     Component { id: permissionsPage; SettingsPermissionsPage {} }
     Component { id: activityPage; SettingsActivityPage {} }
     Component { id: assistantPage; SettingsAssistantPage {} }
+    Component { id: documentsPage; SettingsDocumentsPage {} }
 
     // ------------------------------------------------------------------ Backup
     Component {

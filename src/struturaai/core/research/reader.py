@@ -22,15 +22,16 @@ TIMEOUT_S = 12.0
 
 
 async def is_public_url(url: str) -> bool:
-    parts = urlsplit(url)
-    if parts.scheme not in ("http", "https") or not parts.hostname or parts.username:
-        return False
     try:
+        parts = urlsplit(url)
+        if parts.scheme not in ("http", "https") or not parts.hostname or parts.username:
+            return False
         infos = await asyncio.get_running_loop().getaddrinfo(parts.hostname, parts.port or 443,
                                                              type=socket.SOCK_STREAM)
     except (OSError, ValueError):
         return False
-    return bool(infos) and all(ipaddress.ip_address(i[4][0].split("%")[0]).is_global for i in infos)
+    addresses = [ipaddress.ip_address(i[4][0].split("%")[0]) for i in infos]
+    return bool(addresses) and all(a.is_global and not a.is_multicast for a in addresses)
 
 
 def extract_text(html: str) -> str:
@@ -63,6 +64,6 @@ async def read_page(url: str) -> str:
                     if "text/plain" in kind:
                         return text
                     return await asyncio.to_thread(extract_text, text)
-    except (httpx.HTTPError, LookupError, ValueError) as exc:
+    except (httpx.HTTPError, httpx.InvalidURL, LookupError, ValueError) as exc:
         log.info("página não lida: %s", type(exc).__name__)
     return ""

@@ -51,8 +51,7 @@ def register(registry: ToolRegistry, documents: DocumentService) -> None:
             raise ToolError(f"Não achei um único documento chamado “{ref}”. Use buscar_documentos.") from exc
 
     async def buscar(ctx: ToolContext, a: BuscarDocumentos) -> ToolOutcome:
-        hits = await documents.search.search(
-            a.consulta, limit=a.limite, semantic_min=documents.settings.get_all()["memory.semantic_threshold"])
+        hits = await documents.search_for_chat(a.consulta, ctx.conversation_id, a.limite)
         results = [{"referencia": documents.add_source(ctx.message_id, h), "id": h.document_id,
                     "citacao": h.citation, "texto": h.text[:900]} for h in hits]
         return ToolOutcome({"resultados": results, "total": len(results), "aviso": _DATA_NOTE})
@@ -62,15 +61,18 @@ def register(registry: ToolRegistry, documents: DocumentService) -> None:
         data = documents.read(did, page=a.pagina or None, part=a.parte)
         doc = data["document"]
         if not data["chunks"]:
+            if a.pagina:
+                raise ToolError(f"“{doc['title']}” não tem texto indexado na página {a.pagina}.")
             raise ToolError(f"“{doc['title']}” não tem texto indexado ({doc['status_label']}).")
         out = []
         for c in data["chunks"]:
             where = f"p. {c['page_from']}" if c["page_from"] else c["location"] or ""
             out.append({"onde": where, "texto": c["text"]})
-        documents.sources.add(ctx.message_id, "D", {
+        ref = documents.sources.add(ctx.message_id, "D", {
             "key": did, "id": did, "type": "document", "type_label": "Documento", "label": doc["title"],
             "text": doc["path"], "chunk_id": data["chunks"][0]["id"], "deleted": False})
-        return ToolOutcome({"documento": doc["title"], "parte": data["part"], "total_de_partes": data["parts"],
+        return ToolOutcome({"referencia": ref, "documento": doc["title"], "parte": data["part"],
+                            "total_de_partes": data["parts"],
                             "trechos": out, "aviso": _DATA_NOTE})
 
     async def comparar(ctx: ToolContext, a: CompararDocumentos) -> ToolOutcome:
@@ -102,12 +104,17 @@ def register(registry: ToolRegistry, documents: DocumentService) -> None:
         try:
             root = documents.add_root(a.caminho, recursive=a.subpastas, project_id=a.projeto_id or None,
                                       space_id=a.espaco_id or None)
-        except (ValueError, NotFound) as exc:
-            raise ToolError(str(exc) or "Projeto não encontrado.") from exc
+        except NotFound as exc:
+            raise ToolError("Projeto não encontrado.") from exc
+        except ValueError as exc:
+            raise ToolError(str(exc)) from exc
         return ToolOutcome(root, undo={"root_id": root["id"]})
 
     async def desfazer_autorizar(payload: dict) -> None:
-        documents.remove_root(payload["root_id"])
+        try:
+            documents.remove_root(payload["root_id"])
+        except NotFound as exc:
+            raise ToolError("Essa pasta já foi retirada.") from exc
 
     async def remover(ctx: ToolContext, a: RemoverPasta) -> ToolOutcome:
         try:
@@ -117,7 +124,10 @@ def register(registry: ToolRegistry, documents: DocumentService) -> None:
         return ToolOutcome(out, undo={"root_id": a.pasta_id})
 
     async def desfazer_remover(payload: dict) -> None:
-        documents.restore_root(payload["root_id"])
+        try:
+            documents.restore_root(payload["root_id"])
+        except ValueError as exc:
+            raise ToolError(str(exc)) from exc
 
     registry.register(ToolSpec(
         "buscar_documentos", "Busca dentro dos arquivos das pastas que o usuário autorizou (PDF, Word, planilhas, "

@@ -43,7 +43,9 @@ def check_new_root(raw: str, data_dir: Path) -> Path:
         raise ValueError("Isso não é uma pasta.")
     if p.parent == p:
         raise ValueError("Escolha uma pasta específica, não um disco inteiro.")
-    if is_within(Path.home(), p):
+    # comparação com caminhos resolvidos (junções, nomes curtos 8.3), como o da pasta escolhida
+    data_dir = Path(os.path.realpath(data_dir))
+    if is_within(os.path.realpath(Path.home()), p):
         raise ValueError("Escolha uma pasta específica (por exemplo, Documentos), não a pasta inteira do usuário.")
     blocked = [os.environ.get(v) for v in ("SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramData")]
     for b in filter(None, blocked):
