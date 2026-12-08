@@ -119,7 +119,7 @@ def test_paginas_do_gerenciador_de_ia(runtime, qtbot):
     win.setProperty("section", 10)
     qtbot.wait(100)
     screen = _settings_screen(runtime)
-    for page in range(11):
+    for page in range(12):
         screen.setProperty("page", page)
         qtbot.wait(120)
     runtime.ai.updateProfile("writing", {"model": "llama3.2:3b"})

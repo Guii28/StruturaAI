@@ -43,18 +43,17 @@ ApplicationWindow {
                 description: "Cadastro de contatos, empresas e clientes integrado à memória, com campos personalizados e histórico de interações." }
             PlaceholderScreen { title: "Projetos"; phase: "Fase 4"
                 description: "Projetos com responsáveis, prazos, status configuráveis e visualizações em lista, kanban e calendário." }
-            PlaceholderScreen { title: "Tarefas"; phase: "Fase 5"
-                description: "Tarefas e subtarefas com prazos, prioridades e visões de hoje, semana e atrasadas, criadas também por comandos naturais." }
+            TasksScreen {}
             PlaceholderScreen { title: "Conteúdo"; phase: "Fase 6"
                 description: "Calendário editorial e kanban de produção para vídeos, campanhas e publicações de cada cliente." }
-            PlaceholderScreen { title: "Calendário"; phase: "Fase 5"
-                description: "Agenda própria com lembretes, repetições e sincronização opcional com o Google Agenda." }
+            CalendarScreen { onOpenSettings: { settings.page = 11; window.go(10) } }
             PlaceholderScreen { title: "Documentos"; phase: "Fase 7"
                 description: "Pastas autorizadas, leitura e indexação de PDFs, planilhas e textos, com busca semântica e citação da origem." }
-            SettingsScreen {}
+            SettingsScreen { id: settings }
         }
     }
 
+    CalReminders {}
     CoreOverlay { anchors.fill: parent }
 
     Toast { id: toast }
