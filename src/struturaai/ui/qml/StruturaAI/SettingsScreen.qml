@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls.Basic
+import QtQuick.Dialogs
 
 Item {
     id: root
@@ -377,7 +378,7 @@ Item {
                     Label2 {
                         Layout.fillWidth: true
                         text: new Date(modelData.created_at).toLocaleString(Qt.locale("pt_BR"), "dd/MM/yyyy HH:mm")
-                              + "  ·  " + ({ "manual": "Manual", "auto": "Automático", "pre-migracao": "Antes de atualização",
+                              + "  ·  " + ({ "manual": "Manual", "auto": "Automático", "pre-migracao": "Antes de migração", "pre-atualizacao": "Antes de atualização",
                                              "pre-restauracao": "Antes de restauração" }[modelData.reason] || modelData.reason)
                     }
                     Label2 { text: (modelData.size / 1024).toFixed(0) + " KB"; muted: true; font.pixelSize: Theme.fontSm }
@@ -406,7 +407,7 @@ Item {
                 fillMode: Image.PreserveAspectFit
                 mipmap: true
             }
-            Label2 { text: "Versão " + App.version + " · Fase 3 (Memória inteligente)"; secondary: true }
+            Label2 { text: "Versão " + App.version; secondary: true }
             Label2 {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
@@ -415,6 +416,113 @@ Item {
             }
             Label2 { text: "Banco de dados: versão " + (App.info.schema_version || "-"); muted: true; font.pixelSize: Theme.fontSm }
             Label2 { text: "Fonte Inter (SIL Open Font License)."; muted: true; font.pixelSize: Theme.fontSm }
+            Divider { Layout.fillWidth: true }
+            UpdatesBlock { Layout.fillWidth: true }
+        }
+    }
+
+    // Bloco "Atualizações" da página Sobre. O objeto Updates só existe quando o controlador é registrado.
+    component UpdatesBlock: ColumnLayout {
+        id: up
+        readonly property bool has: typeof Updates !== "undefined"
+        readonly property string st: has ? Updates.state : "idle"
+        readonly property bool busy: st === "checking" || st === "downloading" || st === "installing"
+        property string pickedInstaller: ""
+        spacing: 14
+
+        FileDialog {
+            id: exePicker
+            title: "Escolha o instalador da atualização"
+            nameFilters: ["Instalador (*.exe)"]
+            onAccepted: { up.pickedInstaller = selectedFile.toString(); manifestPicker.open() }
+        }
+        FileDialog {
+            id: manifestPicker
+            title: "Escolha o manifest.json que acompanha o instalador"
+            nameFilters: ["Manifesto (*.json)"]
+            onAccepted: if (up.has) Updates.installFromFile(up.pickedInstaller, selectedFile.toString())
+        }
+
+        PageTitle { title: "Atualizações"; subtitle: "Novas versões só são instaladas se tiverem assinatura válida. Um backup do banco é feito antes, e seus dados não são alterados." }
+        Label2 {
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+            text: "Versão instalada: " + (up.has && Updates.currentVersion ? Updates.currentVersion : App.version)
+        }
+        Label2 {
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+            secondary: true
+            text: !up.has ? "Atualizações indisponíveis nesta execução." : (Updates.message || "")
+        }
+        Label2 {
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+            visible: up.has && Updates.error !== ""
+            color: Theme.attention
+            text: up.has ? Updates.error : ""
+        }
+        Label2 {
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+            muted: true
+            font.pixelSize: Theme.fontSm
+            visible: up.has && Updates.notes !== "" && (up.st === "available" || up.st === "ready")
+            text: up.has ? Updates.notes : ""
+        }
+        Rectangle {
+            Layout.fillWidth: true
+            implicitHeight: 6
+            radius: 3
+            color: Theme.border
+            visible: up.st === "downloading" || up.st === "ready"
+            Rectangle {
+                height: parent.height
+                radius: 3
+                color: Theme.accent
+                width: parent.width * (up.st === "ready" ? 1 : (up.has ? Updates.progress : 0))
+            }
+        }
+        RowLayout {
+            spacing: 10
+            AppButton { text: "Verificar"; enabled: up.has && !up.busy && up.st !== "disabled"; onClicked: Updates.check() }
+            AppButton {
+                text: "Baixar"
+                visible: up.st === "available" || (up.st === "error" && up.has && Updates.version !== "")
+                enabled: !up.busy
+                onClicked: Updates.download()
+            }
+            AppButton {
+                text: "Instalar e reiniciar"
+                kind: "primary"
+                visible: up.st === "ready" || up.st === "installing"
+                enabled: up.st === "ready"
+                onClicked: Updates.install()
+            }
+        }
+        SettingRow {
+            title: "Endereço das atualizações"
+            description: "Endereço https do manifesto assinado. Vazio desativa a verificação."
+            AppTextField {
+                width: 300
+                text: App.settings["update.manifest_url"] || ""
+                placeholderText: "https://…/manifest.json"
+                onEditingFinished: if (text !== (App.settings["update.manifest_url"] || ""))
+                                       App.setSetting("update.manifest_url", text)
+            }
+        }
+        SettingRow {
+            title: "Verificar ao abrir"
+            description: "Procura uma versão nova quando o aplicativo inicia. Nada é baixado sem a sua autorização."
+            AppSwitch {
+                checked: App.settings["update.check_on_start"] !== false
+                onToggled: App.setSetting("update.check_on_start", checked)
+            }
+        }
+        SettingRow {
+            title: "Atualizar a partir de um arquivo"
+            description: "Para quem está sem internet: escolha o instalador e o manifest.json assinado que o acompanha."
+            AppButton { text: "Escolher arquivos…"; enabled: up.has && !up.busy; onClicked: exePicker.open() }
         }
     }
 }

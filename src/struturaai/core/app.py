@@ -51,6 +51,8 @@ from struturaai.core.services.jobs import JobQueue
 from struturaai.core.services.ollama_service import OllamaService
 from struturaai.core.tasks import rpc as productivity_rpc
 from struturaai.core.tasks.service import ProductivityService
+from struturaai.core.updates import rpc as updates_rpc
+from struturaai.core.updates.service import UpdateService
 from struturaai.core.voice import rpc as voice_rpc
 from struturaai.core.voice.service import VoiceService
 from struturaai.shared.ipc import protocol as p
@@ -119,6 +121,9 @@ class CoreApp:
         self.org = OrgService(self.db, self.bus, self.memory)
         org_tools.register(self.tools, self.org)
         self.voice = VoiceService(self.bus, self.settings, self.paths)
+        # atualizações assinadas (Fase 10): backup do banco antes de instalar
+        self.updates = UpdateService(self.settings, self.paths, self.bus, __version__,
+                                     lambda reason: create_backup(self.db, self.paths.backups, reason))
         # Produtividade (Fase 5): tarefas, agenda, lembretes e Google Agenda
         self.productivity = ProductivityService(
             self.db, self.bus, self.settings, self.memory,
@@ -221,6 +226,7 @@ class CoreApp:
         memory_rpc.register(self.server, self.memory, self._user_action)
         org_rpc.register(self.server, self.org, self._user_action)
         voice_rpc.register(self.server, self.voice)
+        updates_rpc.register(self.server, self.updates)
         productivity_rpc.register(self.server, self.productivity, self._user_action)
         content_rpc.register(self.server, self.content, self._content_changed, self._user_action)
         documents_rpc.register(self.server, self.documents, self._user_action)

@@ -72,6 +72,9 @@ class AppSettings(BaseModel):
     research_enabled: bool = False
     research_provider: str = Field("duckduckgo", max_length=40)
     research_max_results: int = Field(5, ge=1, le=10)
+    # Atualizações
+    update_manifest_url: str = Field("", max_length=500)   # vazio = não verifica; só https (ou file:// em testes)
+    update_check_on_start: bool = True
     # Backup
     backup_auto_enabled: bool = True
     backup_auto_keep: int = Field(7, ge=1, le=90)
@@ -80,6 +83,14 @@ class AppSettings(BaseModel):
     @classmethod
     def _hotkey(cls, v: str) -> str:
         return parse_hotkey(v).text
+
+    @field_validator("update_manifest_url")
+    @classmethod
+    def _update_url(cls, v: str) -> str:
+        v = v.strip()
+        if v and not (v.startswith("https://") or v.startswith("file://")):
+            raise ValueError("o endereço das atualizações deve começar com https://")
+        return v
 
     @field_validator("ollama_base_url")
     @classmethod

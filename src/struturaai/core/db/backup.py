@@ -11,7 +11,8 @@ from pathlib import Path
 
 log = logging.getLogger(__name__)
 
-_NAME = re.compile(r"^struturaai-(\d{8}-\d{6})(?:-(\d+))?-(manual|auto|pre-migracao|pre-restauracao)\.db$")
+_NAME = re.compile(r"^struturaai-(\d{8}-\d{6})(?:-(\d+))?-"
+                   r"(manual|auto|pre-migracao|pre-restauracao|pre-atualizacao)\.db$")
 
 
 @dataclass(frozen=True)

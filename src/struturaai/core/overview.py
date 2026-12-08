@@ -11,7 +11,7 @@ from datetime import date, datetime, timedelta
 from typing import Any
 
 from struturaai.core.memory.store import TYPE_LABELS
-from struturaai.core.memory.text import fts_query
+from struturaai.core.memory.text import fts_query, tokens
 from struturaai.shared.timeutil import local_now
 
 # tipos de nó que aparecem na busca global e para onde cada um leva na interface
@@ -85,6 +85,10 @@ class OverviewService:
         e mensagens das conversas. Só índices locais, rápida o bastante para cada letra digitada."""
         started = time.perf_counter()
         q = fts_query(query, op="AND")
+        # prefixo curto ("cl") casa com quase tudo: ordenar por relevância custaria caro, então só
+        # procura nos títulos e devolve na ordem do índice (a próxima letra já refina)
+        short = all(len(t) < 4 for t in tokens(query))
+        order = "" if short else "ORDER BY score "
         if not q:
             return {"query": query, "items": [], "ms": 0}
         wanted = [t for t in (types or SEARCH_TYPES) if t in SEARCH_TYPES]
@@ -109,17 +113,17 @@ class OverviewService:
                     f"SELECT {node_cols}, n.summary, snippet(fts_node, 3, '[', ']', '…', 12) AS snip, "
                     "bm25(fts_node, 0.0, 8.0, 6.0, 1.0) AS score FROM fts_node "
                     "JOIN node n ON n.id=fts_node.node_id AND n.deleted_at IS NULL " + join_space +
-                    f"WHERE fts_node MATCH ? AND n.type IN ({marks}) ORDER BY score LIMIT ?",
-                    (q, *wanted, limit * 2)):
+                    f"WHERE fts_node MATCH ? AND n.type IN ({marks}) {order}LIMIT ?",
+                    ("title : (" + q + ")" if short else q, *wanted, limit * 2)):
                 add(r, r["snip"] if "[" in (r["snip"] or "") else (r["summary"] or ""), r["score"])
-        if "document" in wanted and self._table("fts_chunk"):
+        if "document" in wanted and not short and self._table("fts_chunk"):
             for r in self.conn.execute(
                     f"SELECT {node_cols}, snippet(fts_chunk, 0, '[', ']', '…', 12) AS snip, "
                     "bm25(fts_chunk) AS score FROM fts_chunk JOIN doc_chunk c ON c.rid=fts_chunk.rowid "
                     "JOIN node n ON n.id=c.document_id AND n.deleted_at IS NULL " + join_space +
                     "WHERE fts_chunk MATCH ? ORDER BY score LIMIT ?", (q, limit * 2)):
                 add(r, r["snip"], r["score"] + 1.0)
-        if "conversation" in wanted:
+        if "conversation" in wanted and not short:
             for r in self.conn.execute(
                     f"SELECT {node_cols}, snippet(fts_message, 0, '[', ']', '…', 12) AS snip, "
                     "bm25(fts_message) AS score FROM fts_message JOIN message m ON m.rowid=fts_message.rowid "

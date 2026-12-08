@@ -2,7 +2,7 @@
 
 Segundo cérebro local para Windows 11: conversas com modelos do Ollama, memória, setores, tarefas, calendário, conteúdo e documentos — tudo rodando no seu computador.
 
-Status: **Fase 4 concluída**: além da conversa com o Ollama, do Gerenciador de IA e da memória inteligente, há setores e espaços com separação de contexto entre clientes, cadastro de pessoas e empresas e projetos em lista, kanban e calendário. As próximas fases estão em [docs/00-PLANO-TECNICO-FASE-0.md](docs/00-PLANO-TECNICO-FASE-0.md).
+Status: **Fases 0 a 10 concluídas**: conversa com o Ollama, Gerenciador de IA, memória inteligente, setores e espaços com separação entre clientes, pessoas e projetos, tarefas e agenda, conteúdo, documentos com pesquisa grátis, assistente de desktop, voz, Visão geral, busca global, ações no Windows, empacotamento e atualizador assinado. Como usar: [docs/MANUAL-DE-USO.md](docs/MANUAL-DE-USO.md).
 
 ## Abrir o app (desenvolvimento)
 
@@ -35,6 +35,14 @@ Os testes usam um servidor Ollama falso e não precisam de rede. Para testar tam
 ```powershell
 uv run pytest -m live
 ```
+
+## Gerar a versão para instalar
+
+```powershell
+uv run python scripts/build_release.py
+```
+
+Gera `build\dist\StruturaAI` (PyInstaller), abre o pacote com uma pasta de dados vazia para conferir que tudo sobe sem erro e, se o Inno Setup 6 estiver instalado, cria `build\installer\STRUTURAAI-Setup-<versão>.exe`. Para publicar uma atualização: `uv run python scripts/sign_release.py sign <instalador> --version X --url <endereço>` (a chave fica no Gerenciador de Credenciais do Windows). Teste de desempenho: `uv run pytest -m perf`.
 
 ## Recursos de marca
 

@@ -27,6 +27,7 @@ dependencies = [
     "winrt-windows-media-ocr>=3",
     "winrt-windows-storage-streams>=3",
     "lxml>=5",
+    "cryptography>=51.0.1",
 ]
 
 [dependency-groups]
@@ -37,6 +38,7 @@ dev = [
     "ruff>=0.8",
     "pillow>=11",
     "resvg-py>=0.2",
+    "pyinstaller>=6.11",
 ]
 
 [project.scripts]
@@ -60,9 +62,10 @@ select = ["E", "F", "W", "I", "B", "UP"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 timeout = 600
-addopts = "-m \"not live\""
+addopts = "-m \"not live and not perf\""
 markers = [
     "live: testes que exigem o Ollama real rodando",
+    "perf: metas de desempenho com bancos grandes (uv run pytest -m perf)",
 ]
 
 [tool.uv]

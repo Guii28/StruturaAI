@@ -16,5 +16,7 @@
 | [11-FASE-8-ENTREGA.md](11-FASE-8-ENTREGA.md) | Assistente de desktop: janela flutuante, atalho global, bandeja |
 | [12-VOZ-ENTREGA.md](12-VOZ-ENTREGA.md) | Voz: gravação e transcrição local em português |
 | [13-FASE-9-ENTREGA.md](13-FASE-9-ENTREGA.md) | Visão geral, busca global e ações no Windows |
+| [14-FASE-10-ENTREGA.md](14-FASE-10-ENTREGA.md) | Empacotamento, instalador, atualizador assinado, desempenho e segurança |
+| [MANUAL-DE-USO.md](MANUAL-DE-USO.md) | Manual de uso para quem usa o app |
 
-Status: FASES 0 a 9 concluídas · Fase 10 (instalador e atualizador) em andamento.
+Status: FASES 0 a 10 concluídas. Pendentes do Gui: instalar o Inno Setup (gera o instalador) e criar a chave de assinatura das atualizações.

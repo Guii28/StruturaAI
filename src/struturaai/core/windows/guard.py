@@ -20,7 +20,9 @@ RootsProvider = Callable[[], Sequence[str]]
 BLOCKED_EXTS = frozenset({
     ".lnk", ".exe", ".bat", ".cmd", ".ps1", ".psm1", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh", ".msi",
     ".msp", ".scr", ".com", ".pif", ".cpl", ".hta", ".jar", ".reg", ".dll", ".sys", ".gadget", ".application",
-    ".appref-ms", ".url", ".msc", ".inf", ".ws", ".sh", ".py", ".pyw", ".apk",
+    ".appref-ms", ".url", ".msc", ".inf", ".ws", ".sh", ".py", ".pyw", ".apk", ".msix", ".msixbundle", ".appx",
+    ".appxbundle", ".appinstaller", ".diagcab", ".settingcontent-ms", ".library-ms", ".search-ms", ".iso", ".img",
+    ".vhd", ".vhdx", ".xll", ".scf", ".theme", ".themepack", ".website", ".mof", ".chm",
 })
 _RESERVED = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)), *(f"lpt{i}" for i in range(1, 10))}
 _BAD_NAME = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
