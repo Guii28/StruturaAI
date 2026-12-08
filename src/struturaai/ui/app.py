@@ -20,6 +20,7 @@ from struturaai.ui.controllers import AppController, BackupController, ChatContr
 from struturaai.ui.core_link import CoreLink
 from struturaai.ui.memory_controller import MemoryController
 from struturaai.ui.platform_win import set_app_user_model_id, set_dark_title_bar
+from struturaai.ui.voice_controller import VoiceController
 
 log = logging.getLogger(__name__)
 
@@ -122,9 +123,11 @@ def build(argv: list[str], data_dir: Path | None = None, single_instance: bool =
         "permissions": PermissionsController(link, app_ctrl),
         "actions": ActionsController(link, app_ctrl),
         "memory": MemoryController(link, app_ctrl),
+        "voice": VoiceController(link, app_ctrl),
     }
     qml_names = {"app_ctrl": "App", "ollama": "Ollama", "chat": "Chat", "backups": "Backups", "ai": "Ai",
-                 "permissions": "Permissions", "actions": "Actions", "memory": "Memory"}
+                 "permissions": "Permissions", "actions": "Actions", "memory": "Memory",
+                 "voice": "Voice"}
 
     engine = QQmlApplicationEngine()
     engine.addImportPath(str(UI_DIR / "qml"))

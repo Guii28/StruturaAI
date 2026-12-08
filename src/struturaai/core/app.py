@@ -29,6 +29,8 @@ from struturaai.core.services.ai_manager import AiManager
 from struturaai.core.services.chat_service import ChatService
 from struturaai.core.services.jobs import JobQueue
 from struturaai.core.services.ollama_service import OllamaService
+from struturaai.core.voice import rpc as voice_rpc
+from struturaai.core.voice.service import VoiceService
 from struturaai.shared.ipc import protocol as p
 from struturaai.shared.paths import DataPaths
 
@@ -86,6 +88,7 @@ class CoreApp:
         system_tools.register(self.tools, self.ai, self.ollama)
         memory_tools.register(self.tools, self.memory)
         self.memory.register_tools(self.tools)
+        self.voice = VoiceService(self.bus, self.settings, self.paths)
 
         self.server = RpcServer(self.pipe, self.authkey, loop, self.bus)
         self._register_handlers()
@@ -104,6 +107,7 @@ class CoreApp:
     async def _shutdown(self) -> None:
         log.info("encerrando Core")
         await self.chat.cancel_all()
+        await self.voice.close()
         await self.jobs.stop()
         for t in self._tasks:
             t.cancel()
@@ -165,6 +169,7 @@ class CoreApp:
         r("actions.undo", self._actions_undo)
         r("jobs.stats", self._jobs_stats)
         memory_rpc.register(self.server, self.memory, self._user_action)
+        voice_rpc.register(self.server, self.voice)
         r("backup.create", self._backup_create)
         r("backup.list", self._backup_list)
 

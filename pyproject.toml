@@ -11,6 +11,7 @@ dependencies = [
     "tzlocal>=5.4.5",
     "sqlite-vec>=0.1.9",
     "numpy>=2.5.5",
+    "faster-whisper>=1.2",
 ]
 
 [dependency-groups]

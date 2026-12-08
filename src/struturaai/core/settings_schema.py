@@ -42,6 +42,12 @@ class AppSettings(BaseModel):
     memory_context_items: int = Field(6, ge=1, le=20)
     memory_semantic_threshold: float = Field(0.5, ge=0.0, le=1.0)
     memory_embedding_model: str = ""           # vazio = primeiro modelo de embeddings instalado
+    # Voz
+    voice_model: Literal["base", "small", "medium"] = "small"
+    voice_device: Literal["auto", "cpu", "cuda"] = "auto"
+    voice_auto_send: bool = False              # enviar a transcrição sem revisão
+    voice_input_device: str = Field("", max_length=300)   # vazio = microfone padrão do Windows
+    voice_idle_unload_s: int = Field(120, ge=5, le=3600)  # libera a memória após esse tempo parado
     # Backup
     backup_auto_enabled: bool = True
     backup_auto_keep: int = Field(7, ge=1, le=90)

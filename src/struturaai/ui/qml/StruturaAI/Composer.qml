@@ -86,6 +86,10 @@ Rectangle {
                 muted: true
                 font.pixelSize: Theme.fontXs
             }
+            VoiceButton {
+                target: input
+                onSubmitRequested: root.submit()
+            }
             AbstractButton {
                 id: sendBtn
                 implicitWidth: 36
