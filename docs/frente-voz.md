@@ -39,4 +39,6 @@ Contratos e pendências:
 - A transcrição não passa pela `JobQueue`: é interativa e a fila pausa enquanto o chat responde. O trabalho pesado roda fora do laço do Core.
 - Frente A: usar `VoiceButton { target: campo; owner: "flutuante"; onSubmitRequested: ... }`. O botão usa `Chat.currentId` para não enviar direto em outra conversa e cancela a gravação quando fica invisível.
 - Fase 10 (empacotamento): `worker_command()` usa `python -m`; no executável congelado precisará de uma entrada própria.
-- Não testado com o modelo real nem com microfone real: os testes usam processo e gravador simulados.
+- Testado com o modelo `small` real no processador (fala sintetizada em pt-BR transcrita sem erros, cerca de 2 s). A GPU não é usada nesta máquina: falta `cublas64_12.dll`.
+- `av` limitado a `<19`: a versão 19 quebra a decodificação do faster-whisper 1.2.1.
+- Não testado com microfone real.

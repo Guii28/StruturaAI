@@ -59,7 +59,7 @@ ColumnLayout {
     }
     SettingRow {
         title: "Processamento"
-        description: "Automático usa a placa de vídeo quando possível e passa para o processador se ela falhar ou estiver cheia."
+        description: "Automático usa a placa de vídeo quando as bibliotecas CUDA 12 estão instaladas e passa para o processador quando não estão ou se ela falhar."
         AppComboBox {
             width: 240
             readonly property var codes: ["auto", "cpu", "cuda"]

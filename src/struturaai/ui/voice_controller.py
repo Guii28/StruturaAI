@@ -23,6 +23,7 @@ log = logging.getLogger(__name__)
 
 MAX_SECONDS = 120
 MIN_SECONDS = 0.4
+TAIL_MS = 300  # continua gravando um instante após o clique, para não cortar o fim da fala
 SILENCE_PEAK = 100  # de 32767; abaixo disso o microfone não captou nada
 
 
@@ -130,6 +131,10 @@ class VoiceController(QObject):
         self._timer = QTimer(self)
         self._timer.setInterval(200)
         self._timer.timeout.connect(self._tick)
+        self._tail = QTimer(self)
+        self._tail.setSingleShot(True)
+        self._tail.setInterval(TAIL_MS)
+        self._tail.timeout.connect(self._finish_recording)
         link.ready.connect(self._on_ready)
         link.event.connect(self._on_event)
 
@@ -201,6 +206,7 @@ class VoiceController(QObject):
 
     def _reset(self) -> None:
         self._timer.stop()
+        self._tail.stop()
         if self._state == "recording":
             self.recorder.abort()
         self._request_id = ""
@@ -238,10 +244,15 @@ class VoiceController(QObject):
 
     @Slot()
     def stop(self) -> None:
-        """Termina a gravação e pede a transcrição."""
-        if self._state != "recording":
+        """Termina a gravação (após um instante) e pede a transcrição."""
+        if self._state != "recording" or self._tail.isActive():
             return
         self._timer.stop()
+        self._tail.start()
+
+    def _finish_recording(self) -> None:
+        if self._state != "recording":
+            return
         samples, rate = self.recorder.stop()
         if samples.size < rate * MIN_SECONDS:
             self._reset_after_recording("info", "Gravação muito curta")
