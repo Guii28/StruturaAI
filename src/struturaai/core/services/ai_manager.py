@@ -37,6 +37,7 @@ class Resolved:
     fallback_reason: str = ""
     reserves: list[str] = field(default_factory=list)   # próximos modelos se este falhar
     capabilities: list[str] = field(default_factory=list)
+    context_length: int | None = None   # máximo que o modelo aceita (do Ollama); None = desconhecido
 
     @property
     def supports_tools(self) -> bool:
@@ -75,6 +76,12 @@ class AiManager:
                 return list(m.get("capabilities") or [])
         return []
 
+    def context_length(self, model: str) -> int | None:
+        for m in self._ollama.models:
+            if m["name"] == model:
+                return m.get("context_length") or None
+        return None
+
     def resolve(self, function: str, override: str | None = None) -> Resolved:
         if function not in BY_CODE:
             raise KeyError(function)
@@ -90,10 +97,12 @@ class AiManager:
         fn = BY_CODE[function]
         temperature = prof["temperature"] if prof["temperature"] is not None else (
             fn.temperature if function != "assistant" else cfg["ollama.temperature"])
+        max_ctx = self.context_length(model)
+        num_ctx = prof["num_ctx"] or cfg["ollama.num_ctx"]
         options = {
             "temperature": temperature,
             "top_p": prof["top_p"] if prof["top_p"] is not None else cfg["ollama.top_p"],
-            "num_ctx": prof["num_ctx"] or cfg["ollama.num_ctx"],
+            "num_ctx": min(num_ctx, max_ctx) if max_ctx else num_ctx,
         }
         instructions = prof["instructions"] if prof["instructions"] is not None else fn.instructions
         reason = ""
@@ -101,7 +110,7 @@ class AiManager:
             reason = f"O modelo '{chain[0]}' não está disponível; usando a reserva '{model}'."
         return Resolved(function, model, options, instructions or "", f"{cfg['ollama.keep_alive_minutes']}m",
                         is_fallback=model != chain[0], fallback_reason=reason,
-                        reserves=usable[1:], capabilities=self.capabilities(model))
+                        reserves=usable[1:], capabilities=self.capabilities(model), context_length=max_ctx)
 
     def status(self, function: str) -> dict[str, Any]:
         chain = self.chain(function)

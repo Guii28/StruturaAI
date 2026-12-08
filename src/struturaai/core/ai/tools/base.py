@@ -104,8 +104,10 @@ class ToolRegistry:
     def get(self, name: str) -> ToolSpec | None:
         return self._tools.get(name)
 
-    def for_model(self) -> list[dict[str, Any]]:
-        return [t.ollama_schema() for t in self._tools.values() if not t.hidden]
+    def for_model(self, categories: set[str] | frozenset[str] | None = None) -> list[dict[str, Any]]:
+        """Definições enviadas ao modelo; `categories` limita às categorias pedidas (None = todas)."""
+        return [t.ollama_schema() for t in self._tools.values()
+                if not t.hidden and (categories is None or t.category in categories)]
 
     def categories(self) -> set[str]:
         return {t.category for t in self._tools.values()}

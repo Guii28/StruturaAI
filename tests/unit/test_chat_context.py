@@ -23,3 +23,23 @@ def test_contexto_ignora_erros_e_vazios():
 def test_ultima_mensagem_sempre_entra_mesmo_grande():
     msgs = build_context("", [_m("user", "z" * 100000)], num_ctx=1024)
     assert len(msgs) == 1
+
+
+def test_contexto_cresce_em_degraus_ate_o_maximo_do_modelo():
+    from struturaai.core.services.chat_service import ANSWER_RESERVE, plan_context
+
+    assert plan_context(3000, 100, 8192, 131072) == 8192                 # cabe: não mexe
+    assert plan_context(8000, 100, 8192, 131072) == 12288                # 8000+100+reserva → próximo degrau
+    assert plan_context(40000, 100, 8192, 131072) == 32768               # teto automático
+    assert plan_context(9000, 100, 8192, 8192) == 8192                   # o modelo não aceita mais
+    assert plan_context(1000, 0, 16384, 4096) == 4096                    # configurado acima do máximo
+    assert ANSWER_RESERVE >= 1024
+
+
+def test_estouro_de_contexto_e_reconhecido():
+    from struturaai.core.ai.ollama.client import OllamaError
+    from struturaai.core.services.chat_service import is_context_error
+
+    assert is_context_error(OllamaError("Ollama respondeu 400: the prompt is longer than the context length "
+                                        "currently available to the model"))
+    assert not is_context_error(OllamaError("model requires more system memory than is available"))

@@ -232,3 +232,68 @@ def test_acoes_do_usuario_sao_auditadas_e_desfeitas(core):
     assert restored["title"] == "Rascunho final"
     with pytest.raises(RpcError):
         core.call("actions.undo", {"operation_id": res["operation_id"]})  # não desfaz duas vezes
+
+
+def _chats(fake):
+    return [x["body"] for x in fake.requests if x["path"] == "/api/chat" and x["body"].get("stream")]
+
+
+PEDIDO = ("Adicione a tarefa de entregar o vídeo amanhã ao meio-dia, sobre o projeto do diretor da escola, "
+          "e me lembre de revisar antes")
+
+
+def test_pedido_com_todas_as_ferramentas_cabe_no_contexto(core, fake_ollama):
+    """O caso real: 'Organização' com as ~40 ferramentas e num_ctx 8192 estourava o contexto e caía na reserva."""
+    fake_ollama.tool_models = {"qwen3:4b", "llama3.2:3b"}
+    core.call("ollama.refresh")
+    core.call("settings.set", {"values": {"ai.fallback_model": "llama3.2:3b"}})
+    fake_ollama.tool_calls_queue = [{"name": "criar_tarefa", "arguments": {"titulo": "Entregar o vídeo"}}]
+    _, msg = _send_and_wait(core, text=PEDIDO, function="organization")
+    assert msg["status"] == "complete", msg.get("error")
+    assert msg["model"] == "qwen3:4b" and "fallback" not in msg["meta"]
+    assert msg["meta"]["tools"][0]["name"] == "criar_tarefa" and msg["meta"]["tools"][0]["status"] == "done"
+    groups = core.call("tasks.list", {"view": "open"})["groups"]
+    assert "Entregar o vídeo" in str(groups)
+    body = _chats(fake_ollama)[-1]
+    assert body["options"]["num_ctx"] > 8192                     # aumentou sozinho para caber
+    assert fake_ollama.prompt_tokens(body) < body["options"]["num_ctx"]
+    assert len(body["tools"]) > 30                               # "Organização" recebe todas
+
+
+def test_conversa_geral_recebe_poucas_ferramentas(core, fake_ollama):
+    fake_ollama.tool_models = {"qwen3:4b"}
+    core.call("ollama.refresh")
+    _, msg = _send_and_wait(core, text="Explique o que é fotossíntese", function="writing")
+    assert msg["status"] == "complete"
+    body = _chats(fake_ollama)[-1]
+    assert {t["function"]["name"] for t in body["tools"]} <= {"buscar_memoria", "buscar_conversas",
+                                                               "consultar_conteudos", "listar_conversas",
+                                                               "listar_projetos", "listar_tarefas",
+                                                               "obter_cadastro", "ver_agenda", "salvar_memoria",
+                                                               "corrigir_memoria"}
+    assert body["options"]["num_ctx"] == 8192                    # sem necessidade, não mexe
+
+
+def test_modelo_de_contexto_pequeno_recebe_so_o_essencial(core, fake_ollama):
+    fake_ollama.tool_models = {"qwen3:4b"}
+    fake_ollama.ctx_max = {"qwen3:4b": 8192}                     # não dá para aumentar
+    core.call("ollama.refresh")
+    _, msg = _send_and_wait(core, text=PEDIDO, function="organization")
+    assert msg["status"] == "complete", msg.get("error")
+    body = _chats(fake_ollama)[-1]
+    assert body["options"]["num_ctx"] == 8192
+    names = {t["function"]["name"] for t in body["tools"]}
+    assert "criar_tarefa" in names and "criar_conteudo" not in names
+
+
+def test_estouro_de_contexto_nao_cai_na_reserva(core, fake_ollama):
+    fake_ollama.tool_models = {"qwen3:4b", "llama3.2:3b"}
+    fake_ollama.chars_per_token = 0.5                            # nada cabe: simula um modelo sem memória
+    core.call("ollama.refresh")
+    core.call("settings.set", {"values": {"ai.fallback_model": "llama3.2:3b"}})
+    _, msg = _send_and_wait(core, text=PEDIDO, function="organization")
+    assert msg["status"] == "error"
+    assert "maiores do que o modelo 'qwen3:4b' consegue ler" in msg["error"]
+    models = [b["model"] for b in _chats(fake_ollama)]
+    assert models == ["qwen3:4b", "qwen3:4b"]                    # tentou de novo enxuto, sem trocar de modelo
+    assert len(_chats(fake_ollama)[-1]["tools"]) <= 14

@@ -260,7 +260,7 @@ def test_ferramentas_de_documentos_pelo_chat(core, folder, fake):
     result = json.loads(next(m for m in body["messages"] if m["role"] == "tool")["content"])
     assert result["resultados"][0]["referencia"] == "D1" and MULTA in result["resultados"][0]["texto"]
     offered = {t["function"]["name"] for t in body["tools"]}
-    assert {"buscar_documentos", "ler_documento", "comparar_documentos", "associar_documento"} <= offered
+    assert {"buscar_documentos", "ler_documento", "comparar_documentos"} <= offered   # conversa geral
     # a IA não autoriza pastas, e a pesquisa fica oculta enquanto desligada
     assert not offered & {"autorizar_pasta", "remover_pasta", "pesquisar_internet", "salvar_pesquisa"}
 

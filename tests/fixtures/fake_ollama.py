@@ -26,6 +26,9 @@ class FakeOllama:
         self.fail_chat_with: str | None = None
         self.fail_models: set[str] = set()          # modelos que falham ao carregar (testa a reserva)
         self.tool_models: set[str] = set()          # modelos com capacidade de ferramentas
+        self.ctx_max: dict[str, int] = {}           # contexto máximo por modelo (padrão 131072)
+        self.enforce_ctx = True                     # recusa, como o Ollama, prompt maior que o num_ctx
+        self.chars_per_token = 3.3                  # o JSON das ferramentas rende ~3,3 caracteres por token
         self.tool_calls_queue: list[dict[str, Any]] = []  # chamadas de ferramenta a devolver, em ordem
         self.route_function = "assistant"           # resposta do roteador (saída estruturada)
         self.route_confidence = 0.9
@@ -97,7 +100,8 @@ class FakeOllama:
                     if model in fake.tool_models:
                         caps.append("tools")
                     return self._json(200, {"capabilities": caps,
-                                            "model_info": {"llama.context_length": 131072},
+                                            "model_info": {"llama.context_length":
+                                                           fake.ctx_max.get(model, 131072)},
                                             "details": {"family": "llama"}})
                 if self.path == "/api/generate":
                     fake.loaded.discard(model)
@@ -113,6 +117,9 @@ class FakeOllama:
                         return self._json(404, {"error": f"model '{model}' not found, try pulling it first"})
                     if model in fake.fail_models:
                         return self._json(500, {"error": "model requires more system memory than is available"})
+                    if fake.enforce_ctx and fake.prompt_tokens(payload) > fake.num_ctx(payload):
+                        return self._json(400, {"error": "the prompt is longer than the context length "
+                                                         "currently available to the model"})
                     fake.loaded.add(model)
                     if payload.get("stream") is False:
                         return self._json(200, fake._single_reply(payload))
@@ -161,6 +168,15 @@ class FakeOllama:
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
         self._thread.start()
         return self
+
+    def prompt_tokens(self, payload: dict[str, Any]) -> int:
+        text = json.dumps(payload.get("messages") or [], ensure_ascii=False)
+        text += json.dumps(payload.get("tools") or [], ensure_ascii=False)
+        return int(len(text) / self.chars_per_token)
+
+    def num_ctx(self, payload: dict[str, Any]) -> int:
+        asked = (payload.get("options") or {}).get("num_ctx") or 4096
+        return min(asked, self.ctx_max.get(payload.get("model", ""), 131072))
 
     def vector(self, text: str) -> list[float]:
         """Embedding determinístico: saco de palavras (sem acento) espalhado por hash e normalizado.

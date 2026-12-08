@@ -15,6 +15,7 @@ import asyncio
 import json
 import logging
 import time
+from dataclasses import replace
 from typing import Any
 
 from struturaai.core.ai.functions import CODES, DEFAULT_FUNCTION, LIMITATIONS
@@ -35,7 +36,32 @@ log = logging.getLogger(__name__)
 DELTA_INTERVAL_S = 0.04      # agrupa pedaços para não inundar a interface
 PERSIST_INTERVAL_S = 2.0     # salva o texto parcial periodicamente (segurança contra quedas)
 CHARS_PER_TOKEN = 3.5        # estimativa conservadora para português
+TOOL_CHARS_PER_TOKEN = 3.0   # JSON das ferramentas vira mais tokens por caractere
 MAX_TOOL_STEPS = 5
+ANSWER_RESERVE = 2048        # tokens guardados para a resposta e as idas e vindas das ferramentas
+AUTO_CTX_CAP = 32768         # teto do contexto aumentado sozinho (memória da placa de vídeo)
+CTX_STEP = 4096
+
+# Ferramentas que cada função recebe. Enviar todas sempre ocupa ~8 mil tokens e estoura o contexto de
+# modelos pequenos; "Organização" (quem age) recebe todas, as demais só o que o trabalho delas pede.
+_BASIC = frozenset({"consultar_memoria", "salvar_memoria", "criar_tarefa", "criar_compromisso"})
+FUNCTION_TOOLS: dict[str, frozenset[str] | None] = {
+    "organization": None,
+    "assistant": _BASIC | {"consultar_sistema", "abrir_programas", "abrir_arquivos", "pesquisar_documentos"},
+    "memory": frozenset({"consultar_memoria", "salvar_memoria", "pesquisar_documentos"}),
+    "documents": frozenset({"consultar_memoria", "salvar_memoria", "pesquisar_documentos", "abrir_arquivos",
+                            "organizar_arquivos", "criar_documentos", "organizar_projetos"}),
+    "analysis": _BASIC | {"pesquisar_documentos"},
+    "summaries": frozenset({"consultar_memoria", "salvar_memoria", "pesquisar_documentos"}),
+    "writing": frozenset({"consultar_memoria", "salvar_memoria"}),
+    "research": frozenset({"consultar_memoria", "salvar_memoria", "pesquisar_internet"}),
+}
+# se nem no maior contexto couber tudo, estas ficam (o essencial para agir sobre o dia a dia)
+ESSENTIAL_TOOLS = _BASIC | {"alterar_tarefa", "atualizar_calendario"}
+
+CONTEXT_ERROR_HINT = ("A conversa e os dados consultados ficaram maiores do que o modelo '{model}' consegue ler "
+                      "de uma vez. Tente uma conversa nova ou aumente o contexto em Configurações > "
+                      "Funções da IA.")
 
 TOOL_GUIDANCE = (
     "Você tem ferramentas para consultar e alterar dados do StruturaAI. Use-as quando o pedido "
@@ -48,16 +74,50 @@ def estimate_tokens(text: str) -> int:
     return int(len(text) / CHARS_PER_TOKEN) + 4
 
 
-def build_context(system_prompt: str, history: list[dict[str, Any]], num_ctx: int) -> list[dict[str, str]]:
+def estimate_tool_tokens(tools: list[dict[str, Any]] | None) -> int:
+    if not tools:
+        return 0
+    return int(len(json.dumps(tools, ensure_ascii=False)) / TOOL_CHARS_PER_TOKEN) + 10 * len(tools)
+
+
+def plan_context(fixed_tokens: int, last_user_tokens: int, num_ctx: int, max_ctx: int | None,
+                 auto: bool = True) -> int:
+    """Contexto pedido ao Ollama: o configurado, aumentado (em degraus) quando instruções + ferramentas +
+    a última mensagem + a reserva da resposta não cabem, sem passar do que o modelo aceita."""
+    need = fixed_tokens + last_user_tokens + ANSWER_RESERVE
+    ceiling = min(max_ctx, AUTO_CTX_CAP) if max_ctx else AUTO_CTX_CAP
+    if auto and need > num_ctx and ceiling > num_ctx:
+        num_ctx = min(ceiling, -(-need // CTX_STEP) * CTX_STEP)
+    return min(num_ctx, max_ctx) if max_ctx else num_ctx
+
+
+def is_context_error(exc: BaseException) -> bool:
+    text = str(exc).lower()
+    return "context length" in text or "context window" in text or "exceeds the context" in text
+
+
+def _cut(text: str, max_chars: int) -> str:
+    """Encurta o bloco de memória/documentos no fim de uma linha (nunca no meio de um fato)."""
+    if len(text) <= max_chars:
+        return text
+    return text[:max_chars].rsplit("\n", 1)[0] if max_chars > 0 else ""
+
+
+def cfg_tools_on(settings: SettingsRepository) -> bool:
+    return bool(settings.get_all()["ai.tools_enabled"])
+
+
+def build_context(system_prompt: str, history: list[dict[str, Any]], num_ctx: int,
+                  extra_tokens: int = 0) -> list[dict[str, str]]:
     """Mensagens enviadas ao modelo, cortando as mais antigas para caber no contexto.
 
-    Reserva 25% do contexto (mín. 512 tokens) para a resposta. A última mensagem do usuário
-    sempre entra. Mensagens com erro ficam de fora; respostas interrompidas entram com o que
-    foi gerado.
+    Reserva 25% do contexto (mín. 512 tokens) para a resposta. `extra_tokens` é o que vai junto e
+    não é mensagem (as definições das ferramentas). A última mensagem do usuário sempre entra.
+    Mensagens com erro ficam de fora; respostas interrompidas entram com o que foi gerado.
     """
     budget = num_ctx - max(512, num_ctx // 4)
     msgs: list[dict[str, str]] = []
-    used = estimate_tokens(system_prompt) if system_prompt else 0
+    used = (estimate_tokens(system_prompt) if system_prompt else 0) + extra_tokens
     usable = [m for m in history if m["role"] in ("user", "assistant") and m["status"] != "error"
               and m["content"].strip()]
     for m in reversed(usable):
@@ -236,16 +296,29 @@ class ChatService:
                         self._bus.emit("chat.sources", {**base, "sources": meta.get("sources", []) + found})
 
             tried = {resolved.model}
+            lean = False
             while True:
                 try:
-                    await self._answer(base, cid, mid, resolved, history, att, memory_block)
+                    await self._answer(base, cid, mid, resolved, history, att, memory_block, lean)
                     break
                 except OllamaUnavailable:
                     raise
                 except OllamaError as exc:
+                    if att.produced_anything:
+                        raise
+                    if is_context_error(exc):
+                        # não coube: tentar outro modelo não resolve; tenta de novo enxuto no mesmo
+                        if lean:
+                            raise OllamaError(CONTEXT_ERROR_HINT.format(model=resolved.model)) from exc
+                        log.info("pedido não coube no contexto; tentando de novo com menos dados")
+                        lean = True
+                        continue
                     # Falha do modelo (ex.: não cabe na memória) antes de produzir algo → reserva.
                     reserves = [m for m in resolved.reserves if m not in tried]
-                    if att.produced_anything or not reserves:
+                    if resolved.supports_tools and cfg_tools_on(self._settings):
+                        # quem precisa agir não cai num modelo que não usa ferramentas
+                        reserves = [m for m in reserves if "tools" in self._ai.capabilities(m)] or reserves
+                    if not reserves:
                         raise
                     failed = resolved.model
                     log.info("modelo falhou; usando reserva")
@@ -304,13 +377,54 @@ class ChatService:
             "model": r.model, "fallback": r.is_fallback, "fallback_reason": r.fallback_reason,
         })
 
+    def _fit(self, r: Resolved, cfg: dict[str, Any], history: list[dict[str, Any]], memory_block: str,
+             lean: bool = False) -> tuple[list[dict[str, Any]] | None, str, Resolved]:
+        """Escolhe as ferramentas da função e o tamanho do contexto para o pedido caber no modelo.
+
+        Ordem: ferramentas da função → aumenta o contexto (até o máximo do modelo) → só as ferramentas
+        essenciais → encurta o bloco de memória. `lean` (nova tentativa após "não coube") já começa enxuto.
+        """
+        tools: list[dict[str, Any]] | None = None
+        allowed = FUNCTION_TOOLS.get(r.function, _BASIC)
+        if cfg["ai.tools_enabled"] and r.supports_tools:
+            cats = allowed
+            if lean:
+                cats = ESSENTIAL_TOOLS if allowed is None else ESSENTIAL_TOOLS & allowed
+            tools = self._tools.registry.for_model(cats) or None
+        if lean and len(memory_block) > 3000:
+            memory_block = _cut(memory_block, 3000)
+        last_user = next((m["content"] for m in reversed(history) if m["role"] == "user"), "")
+        last_tokens = estimate_tokens(last_user)
+
+        def compose() -> tuple[str, int]:
+            available = ("research",) if tools and self._research is not None and self._research.available() else ()
+            text = compose_system_prompt(cfg["chat.system_prompt"], r, bool(tools), memory_block, available)
+            return text, estimate_tokens(text) + estimate_tool_tokens(tools)
+
+        system, fixed = compose()
+        num_ctx = plan_context(fixed, last_tokens, r.options["num_ctx"], r.context_length)
+        if tools and fixed + last_tokens + ANSWER_RESERVE > num_ctx:
+            essentials = ESSENTIAL_TOOLS if allowed is None else ESSENTIAL_TOOLS & allowed
+            tools = self._tools.registry.for_model(essentials) or None
+            system, fixed = compose()
+        room = num_ctx - (fixed + last_tokens + ANSWER_RESERVE)
+        if room < 0 and memory_block:
+            keep = max(0, int((len(memory_block) / CHARS_PER_TOKEN + room) * CHARS_PER_TOKEN))
+            memory_block = _cut(memory_block, keep)
+            system, fixed = compose()
+        if num_ctx != r.options["num_ctx"]:
+            log.info("contexto ajustado para %d tokens (modelo aceita até %s)", num_ctx, r.context_length or "?")
+            r = replace(r, options={**r.options, "num_ctx": num_ctx})
+        return tools, system, r
+
     async def _answer(self, base: dict[str, Any], cid: str, mid: str, r: Resolved,
-                      history: list[dict[str, Any]], att: _Attempt, memory_block: str = "") -> None:
+                      history: list[dict[str, Any]], att: _Attempt, memory_block: str = "",
+                      lean: bool = False) -> None:
         cfg = self._settings.get_all()
-        tools = self._tools.registry.for_model() if cfg["ai.tools_enabled"] and r.supports_tools else None
-        available = ("research",) if tools and self._research is not None and self._research.available() else ()
-        system = compose_system_prompt(cfg["chat.system_prompt"], r, bool(tools), memory_block, available)
-        convo: list[dict[str, Any]] = build_context(system, history, r.options["num_ctx"])
+        tools, system, r = self._fit(r, cfg, history, memory_block, lean)
+        tool_tokens = estimate_tool_tokens(tools)
+        convo: list[dict[str, Any]] = build_context(system, history[-1:] if lean else history,
+                                                    r.options["num_ctx"], tool_tokens)
         ctx = ToolContext(conversation_id=cid, message_id=mid, requested_by="ai")
 
         for step in range(MAX_TOOL_STEPS + 1):
