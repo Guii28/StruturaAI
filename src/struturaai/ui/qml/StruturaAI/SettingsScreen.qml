@@ -15,7 +15,8 @@ Item {
         { title: "Permissões", icon: "shield" },
         { title: "Histórico de ações", icon: "history" },
         { title: "Backup", icon: "database" },
-        { title: "Sobre", icon: "info" }
+        { title: "Sobre", icon: "info" },
+        { title: "Voz", icon: "mic" }
     ]
 
     RowLayout {
@@ -62,10 +63,12 @@ Item {
                 x: 48
                 y: 40
                 onLoaded: flick.contentY = 0
-                sourceComponent: [general, appearance, ollama, aiPage, memoryPage, permissionsPage, activityPage, backup, about][root.page]
+                sourceComponent: [general, appearance, ollama, aiPage, memoryPage, permissionsPage, activityPage, backup, about, voicePage][root.page]
             }
         }
     }
+
+    Component { id: voicePage; SettingsVoicePage {} }
 
     // ------------------------------------------------------------------ Geral
     Component {
