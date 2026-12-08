@@ -8,6 +8,7 @@ Rectangle {
     id: panel
     readonly property var d: Content.detail
     readonly property bool isNew: Content.selectedId === "new"
+    property var loaded: ({})
     color: Theme.surface
     radius: Theme.radius
     border.color: Theme.border
@@ -35,6 +36,7 @@ Rectangle {
         approvalNote.text = ""
         newPath.text = ""
         flick.contentY = 0
+        loaded = values()
         if (isNew) title.forceActiveFocus()
     }
     function values() {
@@ -42,6 +44,16 @@ Rectangle {
                  platform: platform.value, format: format.value, content_type: kind.value,
                  planned_at: planned.text, publish_at: publish.text, description: description.text,
                  script: script.text, caption: caption.text, notes: notes.text }
+    }
+
+    // só o que o usuário mudou: não desfaz o que a IA alterou com o painel aberto
+    function edits() {
+        const now = values()
+        if (isNew) return now
+        const out = {}
+        for (const k in now)
+            if (now[k] !== loaded[k]) out[k] = now[k]
+        return out
     }
 
     Connections { target: Content; function onFormReset() { panel.load() } }
@@ -134,7 +146,7 @@ Rectangle {
                 text: panel.isNew ? "Criar conteúdo" : "Salvar"
                 kind: "primary"
                 enabled: title.text.trim() !== ""
-                onClicked: Content.save(panel.values())
+                onClicked: Content.save(panel.edits())
             }
 
             // Arquivos

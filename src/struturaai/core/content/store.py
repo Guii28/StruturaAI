@@ -355,6 +355,13 @@ class ContentStore:
         changed = {k: val for k, val in v.items() if (val or "") != (before.get(k) or "")}
         if not changed:
             return before
+        if "space_id" not in changed and ("client_id" in changed or "project_id" in changed):
+            # trocou de cliente ou projeto: o espaço acompanha, se não tinha sido escolhido à mão
+            if before["space_id"] in (None, self._default_space(before["client_id"], before["project_id"])):
+                space = self._default_space(changed.get("client_id", before["client_id"]),
+                                            changed.get("project_id", before["project_id"]))
+                if space != before["space_id"]:
+                    changed["space_id"] = space
         node_changes = {("summary" if k == "description" else k): val
                         for k, val in changed.items() if k in ("title", "description")}
         columns = {k: val for k, val in changed.items() if k in _TEXT_LIMITS or k in _DATE_FIELDS}

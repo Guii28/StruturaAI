@@ -34,8 +34,8 @@ Rectangle {
             secondary: true
             font.pixelSize: Theme.fontSm
         }
-        AppButton { visible: row.approval; text: "Aprovar"; implicitHeight: 30; onClicked: Content.approve(row.item.id) }
-        AppButton { visible: row.approval; text: "Pedir ajustes"; kind: "ghost"; implicitHeight: 30
+        AppButton { visible: row.approval && Content.selectedId === ""; text: "Aprovar"; implicitHeight: 30; onClicked: Content.approve(row.item.id) }
+        AppButton { visible: row.approval && Content.selectedId === ""; text: "Pedir ajustes"; kind: "ghost"; implicitHeight: 30
                     onClicked: Content.select(row.item.id) }
     }
 }

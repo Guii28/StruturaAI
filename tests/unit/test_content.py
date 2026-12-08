@@ -94,6 +94,9 @@ def test_isolamento_por_espaco(store, mem):
     assert [c["id"] for c in store.list(space_id=sa["id"])] == [one["id"]]
     assert [c["id"] for c in store.list(space_id=sb["id"])] == [two["id"]]
     assert [c["id"] for c in store.list(client_id=b["id"])] == [two["id"]]
+    # trocar o cliente leva o conteúdo para o espaço do novo cliente
+    assert store.update(one["id"], {"client_id": b["id"]})["space_id"] == sb["id"]
+    assert store.list(space_id=sa["id"]) == []
 
 
 def test_visoes_da_especificacao(store):
