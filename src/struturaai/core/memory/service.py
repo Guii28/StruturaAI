@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 import sqlite3
 from typing import Any
 
@@ -20,7 +21,7 @@ from struturaai.core.db.connection import transaction
 from struturaai.core.events import EventBus
 from struturaai.core.memory.extractor import MemoryExtractor, worth_extracting
 from struturaai.core.memory.ingest import MemoryIngestor
-from struturaai.core.memory.search import Hit, HybridSearch
+from struturaai.core.memory.search import Hit, HybridSearch, Scope
 from struturaai.core.memory.store import TYPE_LABELS, MemoryStore
 from struturaai.core.memory.text import name_similarity, short_title
 from struturaai.core.memory.vectors import EmbeddingService
@@ -52,6 +53,9 @@ class MemoryService:
         self.store = MemoryStore(conn)
         self.vectors = EmbeddingService(conn, settings, ollama)
         self.search = HybridSearch(self.store, self.vectors)
+        # complementos de outros módulos (Fase 4: espaços)
+        self.ingest_hooks: list[Callable[[Any, Any, str | None], None]] = []
+        self.scope_resolver: Callable[[str | None, str], Scope | None] | None = None
         self.extractor = MemoryExtractor(ai, ollama)
         self.ingestor = MemoryIngestor(self.store)
         self._dup_checked: set[str] = set()
@@ -105,9 +109,17 @@ class MemoryService:
             raise RetryLater(str(exc)) from exc
         cfg = self.settings.get_all()
         status = "suggested" if mode == "confirm" else "active"
+        space = self.conn.execute("SELECT n.space_id FROM node n JOIN node s ON s.id=n.space_id "
+                                  "AND s.deleted_at IS NULL WHERE n.id=?", (row["cid"],)).fetchone()
         result = self.ingestor.apply(extraction, source_message_id=mid, conversation_id=row["cid"],
-                                     min_confidence=cfg["memory.min_confidence"], status=status)
+                                     min_confidence=cfg["memory.min_confidence"], status=status,
+                                     space_id=space[0] if space else None)
         self._mark(mid, "done")
+        for hook in self.ingest_hooks:
+            try:
+                hook(extraction, result, space[0] if space else None)
+            except Exception:  # noqa: BLE001 - um módulo nunca derruba a extração
+                log.exception("falha num complemento da extração")
         if not result.changed:
             return
         summary = self._summary(result)
@@ -173,7 +185,13 @@ class MemoryService:
         return False
 
     # ------------------------------------------------------------------ chat
-    async def context_for(self, text: str) -> tuple[str, list[Hit]]:
+    def scope_for(self, conversation_id: str | None, text: str) -> Scope | None:
+        """Escopo da busca: o espaço da conversa (ou None = tudo)."""
+        if self.scope_resolver is None:
+            return None
+        return self.scope_resolver(conversation_id, text)
+
+    async def context_for(self, text: str, conversation_id: str | None = None) -> tuple[str, list[Hit]]:
         cfg = self.settings.get_all()
         if not cfg["memory.use_in_chat"] or not worth_extracting(text):
             return "", []
@@ -183,7 +201,8 @@ class MemoryService:
             return "", []
         try:
             return await self.search.context_for(text, limit=cfg["memory.context_items"],
-                                                 semantic_min=cfg["memory.semantic_threshold"])
+                                                 semantic_min=cfg["memory.semantic_threshold"],
+                                                 scope=self.scope_for(conversation_id, text))
         except Exception:  # noqa: BLE001 - a memória nunca impede a resposta
             log.exception("falha ao consultar a memória para o chat")
             return "", []

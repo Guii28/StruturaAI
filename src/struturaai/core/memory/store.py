@@ -253,7 +253,8 @@ class MemoryStore:
     def create_memory(self, kind: str, text: str, *, subject_id: str | None, actor: str,
                       attribute: str | None = None, confidence: float | None = None, status: str = "active",
                       supersedes_id: str | None = None, source_message_id: str | None = None,
-                      event_date: str | None = None, operation_id: str | None = None) -> dict[str, Any]:
+                      event_date: str | None = None, operation_id: str | None = None,
+                      space_id: str | None = None) -> dict[str, Any]:
         if kind not in MEMORY_KINDS:
             raise ValueError(f"tipo de memória inválido: {kind}")
         text = " ".join(text.split())[:2000]
@@ -263,9 +264,9 @@ class MemoryStore:
         now = utc_now_iso()
         with transaction(self.conn):
             self.conn.execute(
-                "INSERT INTO node(id, type, title, verified, created_by, updated_by, created_at, updated_at) "
-                "VALUES (?,?,?,?,?,?,?,?)",
-                (nid, "memory", short_title(text), int(actor == "user"), actor, actor, now, now))
+                "INSERT INTO node(id, type, title, space_id, verified, created_by, updated_by, created_at, "
+                "updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                (nid, "memory", short_title(text), space_id, int(actor == "user"), actor, actor, now, now))
             self.conn.execute(
                 "INSERT INTO memory_item(node_id, kind, text, subject_id, attribute, confidence, status, "
                 "supersedes_id, source_message_id, event_date, valid_from) VALUES (?,?,?,?,?,?,?,?,?,?,?)",

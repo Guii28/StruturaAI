@@ -21,6 +21,7 @@ Relacao = Literal["trabalha_em", "dono_de", "socio_de", "cliente_de", "participa
 class BuscarMemoria(BaseModel):
     consulta: str = Field(..., min_length=1, max_length=300, description="O que procurar na memória do usuário")
     limite: int = Field(8, ge=1, le=20)
+    todos_os_espacos: bool = Field(False, description="true só se o usuário pedir para buscar em todos os espaços")
 
 
 class ObterCadastro(BaseModel):
@@ -63,7 +64,8 @@ def register(registry: ToolRegistry, memory: MemoryService) -> None:
     store = memory.store
 
     async def buscar(ctx: ToolContext, a: BuscarMemoria) -> ToolOutcome:
-        hits = await memory.search.search(a.consulta, limit=a.limite,
+        scope = None if a.todos_os_espacos else memory.scope_for(ctx.conversation_id, a.consulta)
+        hits = await memory.search.search(a.consulta, limit=a.limite, scope=scope,
                                           semantic_min=memory.settings.get_all()["memory.semantic_threshold"])
         return ToolOutcome({"resultados": [
             {"id": h.id, "tipo": TYPE_LABELS.get(h.type, h.type) if h.type != "memory" else h.title,

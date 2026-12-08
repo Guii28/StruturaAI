@@ -30,6 +30,7 @@ MATCH = 0.92
 SUGGEST = 0.75
 SAME_TEXT = 0.9
 FUZZY_SCAN_LIMIT = 5000
+SPACE_MEMBER_TYPES = ("person", "organization", "project")
 SELF_NAMES = {"usuario", "o usuario", "eu", "voce", "user"}
 
 
@@ -115,10 +116,14 @@ class MemoryIngestor:
         self.resolver = EntityResolver(store)
 
     def apply(self, ex: Extraction, *, source_message_id: str | None, conversation_id: str | None,
-              min_confidence: float, status: str = "active", actor: str = "ai") -> IngestResult:
+              min_confidence: float, status: str = "active", actor: str = "ai",
+              space_id: str | None = None) -> IngestResult:
+        """Grava a extração. Numa conversa de um espaço, as informações ficam nesse espaço e as pessoas,
+        empresas e projetos citados passam a fazer parte dele."""
         res = IngestResult()
         if ex.empty:
             return res
+        self._space_id = space_id
         with transaction(self.store.conn):
             by_name: dict[str, str] = {}
             for e in ex.entidades:
@@ -126,6 +131,11 @@ class MemoryIngestor:
                 by_name[normalize(e.nome)] = nid
                 if conversation_id:
                     self._mention(nid, conversation_id, source_message_id)
+                if space_id and ENTITY_TYPES_PT[e.tipo] in SPACE_MEMBER_TYPES and nid != space_id:
+                    edge = self.store.add_edge(nid, space_id, "in_space", actor=actor,
+                                               props={"source_message_id": source_message_id})
+                    if edge["new"]:
+                        res.edges_created.append(edge["id"])
 
             def lookup(name: str, default_type: str = "topic") -> str | None:
                 key = normalize(name)
@@ -209,7 +219,8 @@ class MemoryIngestor:
                     supersedes = old["id"]
         item = self.store.create_memory(kind, text, subject_id=subject, actor=actor, attribute=key,
                                         confidence=confidence, status=status, supersedes_id=supersedes,
-                                        source_message_id=source, event_date=event_date)
+                                        source_message_id=source, event_date=event_date,
+                                        space_id=getattr(self, "_space_id", None))
         res.facts_created.append(item["id"])
         if supersedes:
             res.facts_superseded.append(supersedes)

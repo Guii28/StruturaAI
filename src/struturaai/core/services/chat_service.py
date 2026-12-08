@@ -213,7 +213,7 @@ class ChatService:
             memory_block = ""
             if self._memory is not None:
                 self._bus.emit("chat.started", {**base, "phase": "memory"})
-                memory_block, hits = await self._memory.context_for(text)
+                memory_block, hits = await self._memory.context_for(text, cid)
                 if hits:
                     meta["sources"] = self._memory.record_sources(mid, hits)
                     self._bus.emit("chat.sources", {**base, "sources": meta["sources"]})

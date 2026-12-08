@@ -42,7 +42,18 @@ def fts_query(text: str, prefix: bool = True, op: str = "OR") -> str:
     toks = [t for t in tokens(text) if len(t) > 1][:12]
     if not toks:
         return ""
+    if prefix:  # plural em português: "entregas" também acha "entrega", "informações" acha "informação"
+        toks = [_singular(t) for t in toks]
     return f" {op} ".join(f'"{t}"*' if prefix else f'"{t}"' for t in toks)
+
+
+def _singular(t: str) -> str:
+    if len(t) < 5:
+        return t
+    for suffix in ("oes", "aes", "ais", "eis"):
+        if t.endswith(suffix) and len(t) - 3 >= 3:
+            return t[:-3]
+    return t[:-1] if t.endswith("s") else t
 
 
 def short_title(text: str, limit: int = 90) -> str:

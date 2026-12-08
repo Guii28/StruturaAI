@@ -24,6 +24,24 @@ SEMANTIC_MARGIN = 0.06
 
 
 @dataclass
+class Scope:
+    """Isolamento por espaço: o que pertence ao espaço atual (ids) e o próprio espaço."""
+    space_id: str
+    ids: set[str]
+    title: str = ""
+
+    def allows_node(self, node_id: str, node_space: str | None) -> bool:
+        if node_space:
+            return node_space == self.space_id or node_space in self.ids
+        return node_id in self.ids
+
+    def allows_memory(self, node_space: str | None, subject_id: str | None) -> bool:
+        if node_space:
+            return node_space == self.space_id or node_space in self.ids
+        return subject_id is None or subject_id in self.ids
+
+
+@dataclass
 class Hit:
     id: str
     type: str
@@ -34,6 +52,7 @@ class Hit:
     subject_title: str | None = None
     why: list[str] = field(default_factory=list)
     sim: float | None = None
+    space_id: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {"id": self.id, "type": self.type, "type_label": TYPE_LABELS.get(self.type, self.type),
@@ -61,7 +80,7 @@ class HybridSearch:
         return found
 
     async def search(self, query: str, *, limit: int = 10, types: list[str] | None = None,
-                     semantic_min: float = 0.5, use_vectors: bool = True) -> list[Hit]:
+                     semantic_min: float = 0.5, use_vectors: bool = True, scope: Scope | None = None) -> list[Hit]:
         lists: dict[str, list[str]] = {}
         sims: dict[str, float] = {}
         lists["texto"] = [nid for nid, _ in self.store.text_search(query, limit=40)]
@@ -95,6 +114,8 @@ class HybridSearch:
             hit = self._hit(nid, score, why[nid])
             if hit is None or (types and hit.type not in types):
                 continue
+            if scope is not None and not self._in_scope(hit, scope):
+                continue
             if nid in sims:
                 hit.sim = sims[nid]
                 hit.why.append(f"semelhança {sims[nid]:.2f}")
@@ -110,6 +131,13 @@ class HybridSearch:
         hits.sort(key=lambda h: -h.score)
         return hits[:limit]
 
+    @staticmethod
+    def _in_scope(hit: Hit, scope: Scope) -> bool:
+        if hit.type == "memory":
+            return scope.allows_memory(hit.space_id, hit.subject_id)
+        # pessoa/empresa citada pelo nome é reconhecida mesmo fora do espaço (só os fatos ficam isolados)
+        return scope.allows_node(hit.id, hit.space_id) or "nome" in hit.why
+
     def _hit(self, nid: str, score: float, why: list[str]) -> Hit | None:
         try:
             node = self.store.node(nid)
@@ -122,12 +150,14 @@ class HybridSearch:
             if m["status"] in ("superseded", "rejected"):
                 return None
             return Hit(nid, "memory", KIND_LABELS.get(m["kind"], m["kind"]), m["text"], score,
-                       m["subject_id"], m["subject_title"], list(why))
-        return Hit(nid, node["type"], node["title"], node["summary"], score, why=list(why))
+                       m["subject_id"], m["subject_title"], list(why), space_id=node["space_id"])
+        return Hit(nid, node["type"], node["title"], node["summary"], score, why=list(why),
+                   space_id=node["space_id"])
 
-    async def context_for(self, query: str, *, limit: int = 8, semantic_min: float = 0.5) -> tuple[str, list[Hit]]:
+    async def context_for(self, query: str, *, limit: int = 8, semantic_min: float = 0.5,
+                          scope: Scope | None = None) -> tuple[str, list[Hit]]:
         """Bloco de texto para o prompt do chat e as fontes usadas."""
-        hits = await self.search(query, limit=limit * 2, semantic_min=semantic_min)
+        hits = await self.search(query, limit=limit * 2, semantic_min=semantic_min, scope=scope)
         if not hits:
             return "", []
         chosen: list[Hit] = []
@@ -154,7 +184,9 @@ class HybridSearch:
                 rel_txt = "; ".join(f"{r['label']} {r['other_title']}" for r in rels)
                 lines.append(f"[{i}] {TYPE_LABELS.get(h.type, h.type)} {h.title}{desc}"
                              + (f" ({rel_txt})" if rel_txt else ""))
-        block = ("Informações da memória do usuário que podem ser úteis (registradas por ele antes). "
+        where = (f"Você está no espaço “{scope.title}”: priorize o que é deste espaço e não misture com "
+                 "informações de outros clientes ou espaços. ") if scope is not None and scope.title else ""
+        block = (where + "Informações da memória do usuário que podem ser úteis (registradas por ele antes). "
                  "Use somente se forem relevantes para a pergunta, sem inventar além delas. Quando usar uma, "
                  "cite o número entre colchetes, ex.: [1]. Se a memória não tiver a resposta, diga isso.\n"
                  + "\n".join(lines))
