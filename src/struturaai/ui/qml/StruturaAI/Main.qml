@@ -54,8 +54,7 @@ ApplicationWindow {
                 onOpenSpace: (id) => { Org.openSpace(id); window.go(3) }
             }
             TasksScreen {}
-            PlaceholderScreen { title: "Conteúdo"; phase: "Fase 6"
-                description: "Calendário editorial e kanban de produção para vídeos, campanhas e publicações de cada cliente." }
+            ContentScreen {}
             CalendarScreen { onOpenSettings: { settings.page = 11; window.go(10) } }
             PlaceholderScreen { title: "Documentos"; phase: "Fase 7"
                 description: "Pastas autorizadas, leitura e indexação de PDFs, planilhas e textos, com busca semântica e citação da origem." }
