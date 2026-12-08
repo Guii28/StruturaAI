@@ -155,7 +155,8 @@ class HybridSearch:
                    space_id=node["space_id"])
 
     async def context_for(self, query: str, *, limit: int = 8, semantic_min: float = 0.5,
-                          scope: Scope | None = None) -> tuple[str, list[Hit]]:
+                          scope: Scope | None = None,
+                          exclude_types: tuple[str, ...] = ()) -> tuple[str, list[Hit]]:
         """Bloco de texto para o prompt do chat e as fontes usadas."""
         hits = await self.search(query, limit=limit * 2, semantic_min=semantic_min, scope=scope)
         if not hits:
@@ -163,6 +164,8 @@ class HybridSearch:
         chosen: list[Hit] = []
         top_sim = max((h.sim for h in hits if h.sim is not None), default=0.0)
         for h in hits:
+            if h.type in exclude_types:
+                continue
             signals = {w for w in h.why if not w.startswith("semelhança")}
             # cada fonte precisa de algum sinal além de vizinhança no grafo
             if signals == {"relacionado"} and h.type != "memory":

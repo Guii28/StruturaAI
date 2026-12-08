@@ -18,7 +18,8 @@ Item {
         { title: "Sobre", icon: "info" },
         { title: "Voz", icon: "mic" },
         { title: "Assistente de desktop", icon: "assistant" },
-        { title: "Calendário e tarefas", icon: "calendar" }
+        { title: "Calendário e tarefas", icon: "calendar" },
+        { title: "Documentos", icon: "documents" }
     ]
 
     RowLayout {
@@ -65,7 +66,7 @@ Item {
                 x: 48
                 y: 40
                 onLoaded: flick.contentY = 0
-                sourceComponent: [general, appearance, ollama, aiPage, memoryPage, permissionsPage, activityPage, backup, about, voicePage, assistantPage, calendarPage][root.page]
+                sourceComponent: [general, appearance, ollama, aiPage, memoryPage, permissionsPage, activityPage, backup, about, voicePage, assistantPage, calendarPage, documentsPage][root.page]
             }
         }
     }
@@ -334,6 +335,7 @@ Item {
     Component { id: activityPage; SettingsActivityPage {} }
     Component { id: assistantPage; SettingsAssistantPage {} }
     Component { id: calendarPage; SettingsCalendarPage {} }
+    Component { id: documentsPage; SettingsDocumentsPage {} }
 
     // ------------------------------------------------------------------ Backup
     Component {

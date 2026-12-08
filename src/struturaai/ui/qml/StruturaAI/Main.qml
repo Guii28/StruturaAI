@@ -56,8 +56,7 @@ ApplicationWindow {
             TasksScreen {}
             ContentScreen {}
             CalendarScreen { onOpenSettings: { settings.page = 11; window.go(10) } }
-            PlaceholderScreen { title: "Documentos"; phase: "Fase 7"
-                description: "Pastas autorizadas, leitura e indexação de PDFs, planilhas e textos, com busca semântica e citação da origem." }
+            DocumentsScreen {}
             SettingsScreen { id: settings }
         }
     }
@@ -69,6 +68,10 @@ ApplicationWindow {
     Connections {
         target: App
         function onToast(kind, text) { toast.show(kind, text) }
+    }
+    Connections {
+        target: Documents
+        function onOpenRequested() { window.go(9) }
     }
     Connections {
         target: Memory

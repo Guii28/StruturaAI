@@ -12,6 +12,7 @@ Item {
     property bool hovered: hover.hovered
     readonly property var toolList: model.tools || []
     readonly property var sourceList: model.sources || []
+    readonly property bool hasExternalSource: sourceList.some(s => s.type === "document" || s.type === "web")
     HoverHandler { id: hover }
 
     // Mensagem do usuário
@@ -140,39 +141,58 @@ Item {
                 }
             }
 
-            // Fontes: o que foi consultado na memória para esta resposta
+            // Fontes: memória, documentos e páginas consultadas para esta resposta
             Flow {
                 Layout.fillWidth: true
                 visible: !root.isUser && root.sourceList.length > 0
                 spacing: 6
-                Label2 { text: "Memória consultada:"; muted: true; font.pixelSize: Theme.fontXs; height: 24
+                Label2 { text: root.hasExternalSource ? "Fontes consultadas:" : "Memória consultada:"; muted: true; font.pixelSize: Theme.fontXs; height: 24
                          verticalAlignment: Text.AlignVCenter }
                 Repeater {
-                    model: root.isUser ? [] : root.sourceList.slice(0, 8)
+                    model: root.isUser ? [] : root.sourceList.slice(0, 24)
                     AbstractButton {
                         id: src
                         required property var modelData
                         required property int index
+                        readonly property bool isDocument: modelData.type === "document"
+                        readonly property bool isWeb: modelData.type === "web"
                         height: 24
                         width: srcRow.implicitWidth + 16
                         hoverEnabled: true
                         enabled: !modelData.deleted
-                        onClicked: Memory.openNode(modelData.id)
+                        onClicked: {
+                            if (isDocument) Documents.openDocument(modelData.id)
+                            else if (!isWeb) Memory.openNode(modelData.id)
+                            else if (/^https?:\/\//.test(modelData.url || "")) Qt.openUrlExternally(modelData.url)
+                        }
                         background: Rectangle { radius: 12; color: src.hovered ? Theme.hover : Theme.selected }
                         contentItem: Item {
                             Row {
                                 id: srcRow
                                 anchors.centerIn: parent
                                 spacing: 5
-                                Label2 { text: "[" + (src.index + 1) + "]"; font.pixelSize: Theme.fontXs; muted: true
+                                Label2 { text: "[" + (src.isDocument || src.isWeb ? src.modelData.ref : src.index + 1) + "]"; font.pixelSize: Theme.fontXs; muted: true
                                          anchors.verticalCenter: parent.verticalCenter }
+                                // título de arquivo ou de página: dado de fora, sempre texto puro
                                 Label2 { text: src.modelData.label; font.pixelSize: Theme.fontXs; secondary: true
+                                         textFormat: Text.PlainText; width: Math.min(implicitWidth, 320)
                                          anchors.verticalCenter: parent.verticalCenter }
                             }
                         }
-                        ToolTip.visible: hovered && (modelData.text || "") !== ""
-                        ToolTip.delay: 300
-                        ToolTip.text: modelData.text || ""
+                        // o trecho pode vir de um arquivo: texto puro (sem HTML nem imagens remotas)
+                        ToolTip {
+                            id: tip
+                            visible: src.hovered && (src.modelData.text || "") !== ""
+                            delay: 300
+                            width: Math.min(implicitWidth, 420)
+                            contentItem: Text {
+                                text: src.modelData.text || ""
+                                textFormat: Text.PlainText
+                                wrapMode: Text.Wrap
+                                font: tip.font
+                                color: tip.palette.toolTipText
+                            }
+                        }
                     }
                 }
             }

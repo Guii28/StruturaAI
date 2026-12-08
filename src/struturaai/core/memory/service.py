@@ -193,7 +193,8 @@ class MemoryService:
             return None
         return self.scope_resolver(conversation_id, text)
 
-    async def context_for(self, text: str, conversation_id: str | None = None) -> tuple[str, list[Hit]]:
+    async def context_for(self, text: str, conversation_id: str | None = None,
+                          exclude_types: tuple[str, ...] = ()) -> tuple[str, list[Hit]]:
         cfg = self.settings.get_all()
         scope = self.scope_for(conversation_id, text)
         space_line = (f"Você está no espaço “{scope.title}”. Priorize as informações deste espaço e não misture "
@@ -205,7 +206,8 @@ class MemoryService:
             return space_line, []
         try:
             block, hits = await self.search.context_for(text, limit=cfg["memory.context_items"],
-                                                        semantic_min=cfg["memory.semantic_threshold"], scope=scope)
+                                                        semantic_min=cfg["memory.semantic_threshold"], scope=scope,
+                                                        exclude_types=exclude_types)
             return (block or space_line), hits
         except Exception:  # noqa: BLE001 - a memória nunca impede a resposta
             log.exception("falha ao consultar a memória para o chat")
