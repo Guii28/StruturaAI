@@ -83,11 +83,13 @@ def register(registry: ToolRegistry, memory: MemoryService) -> None:
             "informacoes": [{"id": m["id"], "texto": m["text"], "tipo": m["kind_label"],
                              "status": m["status"]} for m in store.memories_of(n["id"])][:30],
             "relacoes": [f"{r['label']} {r['other_title']} ({r['other_type_label']})"
-                         for r in store.relations(n["id"]) if r["other_type"] != "conversation"][:30]})
+                         for r in store.relations(n["id"]) if r["other_type"] != "conversation"][:30],
+            **{k: v for hook in memory.profile_hooks for k, v in hook(n["id"]).items()}})
 
     def _apply(ctx: ToolContext, ex: Extraction) -> ToolOutcome:
         res = memory.ingestor.apply(ex, source_message_id=None, conversation_id=None, min_confidence=0.0,
-                                    actor="ai" if ctx.requested_by == "ai" else "user")
+                                    actor="ai" if ctx.requested_by == "ai" else "user",
+                                    space_id=memory.space_of_conversation(ctx.conversation_id))
         memory.changed("tool")
         memory.jobs.wake()
         return ToolOutcome({"salvo": res.changed, "novas_informacoes": len(res.facts_created),
@@ -168,7 +170,8 @@ def register(registry: ToolRegistry, memory: MemoryService) -> None:
         "decisões que ele registrou). Use antes de responder sobre algo que o usuário já contou.",
         BuscarMemoria, "consultar_memoria", "read", buscar, lambda a: f"Buscar na memória: “{a.consulta}”"))
     registry.register(ToolSpec(
-        "obter_cadastro", "Mostra tudo o que a memória sabe sobre uma pessoa, empresa, projeto, local ou assunto.",
+        "obter_cadastro", "Mostra a ficha de uma pessoa, empresa, projeto, local ou assunto: informações, contatos, "
+        "projetos, espaços e pendências. Use para \"o que preciso resolver com X?\".",
         ObterCadastro, "consultar_memoria", "read", obter, lambda a: f"Consultar cadastro de “{a.nome}”"))
     registry.register(ToolSpec(
         "salvar_memoria", "Salva uma informação duradoura que o usuário pediu para lembrar (fato, preferência, "

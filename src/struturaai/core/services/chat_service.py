@@ -23,7 +23,7 @@ from struturaai.core.ai.ollama.client import OllamaError, OllamaUnavailable
 from struturaai.core.ai.router import RouteDecision, Router
 from struturaai.core.ai.tools.base import ToolContext, ToolExecutor
 from struturaai.core.events import EventBus
-from struturaai.core.repositories.conversations import DEFAULT_TITLE, ConversationRepository
+from struturaai.core.repositories.conversations import DEFAULT_TITLE, ConversationRepository, NotFoundError
 from struturaai.core.repositories.settings import SettingsRepository
 from struturaai.core.services.ai_manager import AiManager, NoModelError, Resolved
 from struturaai.core.services.ollama_service import OllamaService
@@ -146,7 +146,10 @@ class ChatService:
         if cid:
             conv = self._conv.get(cid)
         else:
-            conv = self._conv.create()
+            try:
+                conv = self._conv.create(space_id=params.get("space_id") or None)
+            except NotFoundError as exc:
+                raise p.RpcError(p.NOT_FOUND, "Espaço não encontrado") from exc
             cid = conv["id"]
         if self.is_streaming(cid):
             raise p.RpcError(p.APP_ERROR, "Aguarde a resposta atual terminar ou interrompa-a")

@@ -56,6 +56,8 @@ class MemoryService:
         # complementos de outros módulos (Fase 4: espaços)
         self.ingest_hooks: list[Callable[[Any, Any, str | None], None]] = []
         self.scope_resolver: Callable[[str | None, str], Scope | None] | None = None
+        # campos extras na ficha de um cadastro (contatos, projetos, pendências...)
+        self.profile_hooks: list[Callable[[str], dict[str, Any]]] = []
         self.extractor = MemoryExtractor(ai, ollama)
         self.ingestor = MemoryIngestor(self.store)
         self._dup_checked: set[str] = set()
@@ -193,19 +195,28 @@ class MemoryService:
 
     async def context_for(self, text: str, conversation_id: str | None = None) -> tuple[str, list[Hit]]:
         cfg = self.settings.get_all()
+        scope = self.scope_for(conversation_id, text)
+        space_line = (f"Você está no espaço “{scope.title}”. Priorize as informações deste espaço e não misture "
+                      "com outros clientes ou espaços, a não ser que o usuário peça.") if scope and scope.title else ""
         if not cfg["memory.use_in_chat"] or not worth_extracting(text):
-            return "", []
-        if not self.conn.execute("SELECT 1 FROM memory_item LIMIT 1").fetchone() and \
-                not self.conn.execute("SELECT 1 FROM node WHERE type IN ('person','organization','project',"
+            return space_line, []
+        if not self.conn.execute("SELECT 1 FROM memory_item LIMIT 1").fetchone() and                 not self.conn.execute("SELECT 1 FROM node WHERE type IN ('person','organization','project',"
                                       "'place','topic') AND deleted_at IS NULL LIMIT 1").fetchone():
-            return "", []
+            return space_line, []
         try:
-            return await self.search.context_for(text, limit=cfg["memory.context_items"],
-                                                 semantic_min=cfg["memory.semantic_threshold"],
-                                                 scope=self.scope_for(conversation_id, text))
+            block, hits = await self.search.context_for(text, limit=cfg["memory.context_items"],
+                                                        semantic_min=cfg["memory.semantic_threshold"], scope=scope)
+            return (block or space_line), hits
         except Exception:  # noqa: BLE001 - a memória nunca impede a resposta
             log.exception("falha ao consultar a memória para o chat")
-            return "", []
+            return space_line, []
+
+    def space_of_conversation(self, conversation_id: str | None) -> str | None:
+        if not conversation_id:
+            return None
+        r = self.conn.execute("SELECT n.space_id FROM node n JOIN node s ON s.id=n.space_id AND s.deleted_at IS NULL "
+                              "WHERE n.id=?", (conversation_id,)).fetchone()
+        return r[0] if r else None
 
     def record_sources(self, message_id: str, hits: list[Hit]) -> list[dict[str, Any]]:
         if not hits:

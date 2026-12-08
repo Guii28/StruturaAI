@@ -12,7 +12,7 @@ from typing import Any
 from struturaai import __version__
 from struturaai.core.ai.permissions import PermissionService
 from struturaai.core.ai.router import Router
-from struturaai.core.ai.tools import conversation_tools, memory_tools, system_tools
+from struturaai.core.ai.tools import conversation_tools, memory_tools, org_tools, system_tools
 from struturaai.core.ai.tools.base import ToolContext, ToolError, ToolExecutor, ToolRegistry
 from struturaai.core.db.backup import BackupError, create_backup, list_backups, rotate_backups
 from struturaai.core.db.connection import open_database
@@ -20,6 +20,8 @@ from struturaai.core.db.migrate import current_version, migrate
 from struturaai.core.events import EventBus
 from struturaai.core.memory import rpc as memory_rpc
 from struturaai.core.memory.service import MemoryService
+from struturaai.core.org import rpc as org_rpc
+from struturaai.core.org.service import OrgService
 from struturaai.core.repositories.ai_profiles import AiProfileRepository
 from struturaai.core.repositories.conversations import ConversationRepository, NotFoundError
 from struturaai.core.repositories.operations import OperationRepository
@@ -88,6 +90,8 @@ class CoreApp:
         system_tools.register(self.tools, self.ai, self.ollama)
         memory_tools.register(self.tools, self.memory)
         self.memory.register_tools(self.tools)
+        self.org = OrgService(self.db, self.bus, self.memory)
+        org_tools.register(self.tools, self.org)
         self.voice = VoiceService(self.bus, self.settings, self.paths)
 
         self.server = RpcServer(self.pipe, self.authkey, loop, self.bus)
@@ -150,6 +154,7 @@ class CoreApp:
         r("conversations.list", self._conv_list)
         r("conversations.create", self._conv_create)
         r("conversations.rename", self._conv_rename)
+        r("conversations.set_space", self._conv_set_space)
         r("conversations.delete", self._conv_delete)
         r("conversations.messages", self._conv_messages)
         r("conversations.search", self._conv_search)
@@ -169,6 +174,7 @@ class CoreApp:
         r("actions.undo", self._actions_undo)
         r("jobs.stats", self._jobs_stats)
         memory_rpc.register(self.server, self.memory, self._user_action)
+        org_rpc.register(self.server, self.org, self._user_action)
         voice_rpc.register(self.server, self.voice)
         r("backup.create", self._backup_create)
         r("backup.list", self._backup_list)
@@ -256,11 +262,23 @@ class CoreApp:
         await self.ollama.refresh()
         return {"ok": True}
 
-    async def _conv_list(self, _: dict) -> list:
-        return self.conversations.list()
+    async def _conv_list(self, params: dict) -> list:
+        return self.conversations.list(space_id=(params or {}).get("space_id") or None)
 
     async def _conv_create(self, params: dict) -> dict:
-        conv = self.conversations.create(str(params.get("title") or "Nova conversa"))
+        try:
+            conv = self.conversations.create(str(params.get("title") or "Nova conversa"),
+                                             space_id=params.get("space_id") or None)
+        except NotFoundError as exc:
+            raise p.RpcError(p.NOT_FOUND, "Espaço não encontrado") from exc
+        self.bus.emit("conversation.changed", {"conversation": conv})
+        return conv
+
+    async def _conv_set_space(self, params: dict) -> dict:
+        try:
+            conv = self.conversations.set_space(_require(params, "id"), params.get("space_id") or None)
+        except NotFoundError as exc:
+            raise p.RpcError(p.NOT_FOUND, "Conversa ou espaço não encontrado") from exc
         self.bus.emit("conversation.changed", {"conversation": conv})
         return conv
 

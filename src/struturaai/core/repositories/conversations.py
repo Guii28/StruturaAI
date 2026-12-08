@@ -27,6 +27,8 @@ def _conversation_row(row: sqlite3.Row) -> dict[str, Any]:
         "updated_at": row["updated_at"],
         "last_message_at": row["last_message_at"],
         "message_count": row["message_count"],
+        "space_id": row["space_id"] if row["space_title"] is not None else None,
+        "space_title": row["space_title"] or "",
     }
 
 
@@ -50,9 +52,11 @@ def _message_row(row: sqlite3.Row) -> dict[str, Any]:
 
 
 _CONV_SELECT = (
-    "SELECT n.id, n.title, n.created_at, n.updated_at, c.pinned, c.last_message_at, "
+    "SELECT n.id, n.title, n.created_at, n.updated_at, c.pinned, c.last_message_at, n.space_id, "
+    "s.title AS space_title, "
     "(SELECT COUNT(*) FROM message m WHERE m.conversation_id = n.id) AS message_count "
     "FROM node n JOIN conversation c ON c.node_id = n.id "
+    "LEFT JOIN node s ON s.id = n.space_id AND s.deleted_at IS NULL "
 )
 
 
@@ -61,13 +65,16 @@ class ConversationRepository:
         self._conn = conn
 
     # --- conversas -------------------------------------------------------
-    def create(self, title: str = DEFAULT_TITLE) -> dict[str, Any]:
+    def create(self, title: str = DEFAULT_TITLE, space_id: str | None = None) -> dict[str, Any]:
         cid = new_id()
         now = utc_now_iso()
+        if space_id and not self._conn.execute("SELECT 1 FROM node WHERE id=? AND type='space' AND deleted_at IS NULL",
+                                               (space_id,)).fetchone():
+            raise NotFoundError(space_id)
         with transaction(self._conn):
             self._conn.execute(
-                "INSERT INTO node(id, type, title, created_at, updated_at) VALUES (?,?,?,?,?)",
-                (cid, "conversation", title.strip() or DEFAULT_TITLE, now, now),
+                "INSERT INTO node(id, type, title, space_id, created_at, updated_at) VALUES (?,?,?,?,?,?)",
+                (cid, "conversation", title.strip() or DEFAULT_TITLE, space_id, now, now),
             )
             self._conn.execute("INSERT INTO conversation(node_id) VALUES (?)", (cid,))
         return self.get(cid)
@@ -102,13 +109,27 @@ class ConversationRepository:
                 raise NotFoundError(cid)
         return self.get(cid)
 
-    def list(self, limit: int = 200) -> list[dict[str, Any]]:
+    def list(self, limit: int = 200, space_id: str | None = None) -> list[dict[str, Any]]:
+        cond, args = "", []
+        if space_id:
+            cond = " AND n.space_id = ?"
+            args.append(space_id)
         rows = self._conn.execute(
-            _CONV_SELECT + "WHERE n.deleted_at IS NULL "
-            "ORDER BY c.pinned DESC, COALESCE(c.last_message_at, n.created_at) DESC LIMIT ?",
-            (limit,),
+            _CONV_SELECT + "WHERE n.deleted_at IS NULL" + cond +
+            " ORDER BY c.pinned DESC, COALESCE(c.last_message_at, n.created_at) DESC LIMIT ?",
+            (*args, limit),
         )
         return [_conversation_row(r) for r in rows]
+
+    def set_space(self, cid: str, space_id: str | None) -> dict[str, Any]:
+        """Leva a conversa para um espaço (ou de volta para o geral, com None)."""
+        self.get(cid)
+        if space_id and not self._conn.execute("SELECT 1 FROM node WHERE id=? AND type='space' AND deleted_at IS NULL",
+                                               (space_id,)).fetchone():
+            raise NotFoundError(space_id)
+        with transaction(self._conn):
+            self._conn.execute("UPDATE node SET space_id=?, updated_at=? WHERE id=?", (space_id, utc_now_iso(), cid))
+        return self.get(cid)
 
     def rename(self, cid: str, title: str) -> dict[str, Any]:
         title = title.strip()
