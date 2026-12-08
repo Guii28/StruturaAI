@@ -9,6 +9,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
+from struturaai.shared.hotkeys import DEFAULT_HOTKEY, parse_hotkey
+
 
 class AppSettings(BaseModel):
     # Geral
@@ -42,9 +44,20 @@ class AppSettings(BaseModel):
     memory_context_items: int = Field(6, ge=1, le=20)
     memory_semantic_threshold: float = Field(0.5, ge=0.0, le=1.0)
     memory_embedding_model: str = ""           # vazio = primeiro modelo de embeddings instalado
+    # Assistente de desktop (janela flutuante, atalho global, bandeja)
+    assistant_hotkey_enabled: bool = True
+    assistant_hotkey: str = Field(DEFAULT_HOTKEY, max_length=40)
+    assistant_close_to_tray: bool = True        # fechar o painel mantém o assistente na bandeja
+    assistant_remember_position: bool = True
+    assistant_window_position: str = Field("", pattern=r"^(-?\d{1,6},-?\d{1,6})?$")  # "x,y"; vazio = topo
     # Backup
     backup_auto_enabled: bool = True
     backup_auto_keep: int = Field(7, ge=1, le=90)
+
+    @field_validator("assistant_hotkey")
+    @classmethod
+    def _hotkey(cls, v: str) -> str:
+        return parse_hotkey(v).text
 
     @field_validator("ollama_base_url")
     @classmethod
