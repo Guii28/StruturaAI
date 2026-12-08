@@ -30,6 +30,7 @@ from struturaai.core.db.backup import BackupError, create_backup, list_backups, 
 from struturaai.core.db.connection import open_database
 from struturaai.core.db.migrate import current_version, migrate
 from struturaai.core.documents import rpc as documents_rpc
+from struturaai.core.documents import windows_ocr
 from struturaai.core.documents.service import DocumentService
 from struturaai.core.events import EventBus
 from struturaai.core.memory import rpc as memory_rpc
@@ -102,7 +103,8 @@ class CoreApp:
         self.memory = MemoryService(self.db, self.bus, self.settings, self.ollama, self.ai, self.permissions,
                                     self.operations, self.conversations, self.jobs)
         self.documents = DocumentService(self.db, self.bus, self.settings, self.memory.store, self.memory.vectors,
-                                         self.jobs, self.permissions, self.paths.root)
+                                         self.jobs, self.permissions, self.paths.root,
+                                         ocr=windows_ocr.create())
         self.documents.scope_resolver = self.memory.scope_for
         self.research = ResearchService(self.settings, self.memory, self.documents.sources)
         self.chat = ChatService(self.bus, self.conversations, self.settings, self.ollama, self.ai,

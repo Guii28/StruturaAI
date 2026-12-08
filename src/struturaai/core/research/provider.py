@@ -1,7 +1,8 @@
 """Contrato do provedor de pesquisa.
 
-Nenhum provedor está incluído ainda (a escolha é do usuário). Um provedor novo implementa
-`SearchProvider` e entra em `PROVIDERS`; credenciais, quando houver, vêm do Cofre do Windows.
+Um provedor implementa `SearchProvider` e é registrado em `service.default_providers` (hoje só o
+DuckDuckGo; um SearXNG local pode entrar do mesmo jeito). Credenciais, quando houver, vêm do
+Cofre do Windows.
 """
 
 from __future__ import annotations
@@ -30,6 +31,3 @@ class SearchProvider(Protocol):
         ...
 
     async def search(self, query: str, limit: int) -> list[SearchResult]: ...
-
-
-PROVIDERS: dict[str, SearchProvider] = {}

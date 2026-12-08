@@ -1,1 +1,1 @@
-"""Pesquisa na internet: opcional, desligada por padrão e dependente de um provedor escolhido."""
+"""Pesquisa na internet: opcional, desligada por padrão (DuckDuckGo, sem chave)."""

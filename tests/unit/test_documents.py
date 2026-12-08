@@ -10,6 +10,7 @@ import subprocess
 from pathlib import Path
 
 import docx
+import httpx
 import pytest
 from openpyxl import Workbook
 
@@ -27,6 +28,7 @@ from struturaai.core.memory.store import MemoryStore
 from struturaai.core.repositories.operations import OperationRepository
 from struturaai.core.repositories.settings import SettingsRepository
 from struturaai.core.research import reader
+from struturaai.core.research.duckduckgo import DuckDuckGo
 from struturaai.core.research.provider import SearchError, SearchResult
 from struturaai.core.research.service import ResearchService
 
@@ -414,7 +416,7 @@ def test_pesquisa_desligada_por_padrao_e_ferramenta_oculta(conn):
     call = asyncio.run(executor.execute("pesquisar_internet", {"consulta": "preço"}, ToolContext()))
     assert call.status == "invalid" and provider.queries == []
 
-    apply({"research.enabled": True})                  # ligado, mas sem provedor escolhido
+    apply({"research.enabled": True})                  # ligado, mas com provedor que não existe aqui
     assert names() == set() and not research.available()
     apply({"research.provider": "falso"})
     assert names() == {"pesquisar_internet", "salvar_pesquisa"} and research.available()
@@ -447,3 +449,83 @@ def test_conversa_de_um_espaco_nao_ve_documentos_de_outro():
     scope = Scope("s1", {"s1"}, "Cliente A")
     assert [d for d in ("do_espaco", "de_outro", "geral", "projeto_alheio") if service.in_scope(d, scope)] == [
         "do_espaco", "geral"]
+
+
+_DDG_HTML = """<html><body><div id="links">
+<div class="result results_links result--ad"><div class="result__body">
+  <h2><a class="result__a" href="https://duckduckgo.com/y.js?ad=1">Anúncio</a></h2></div></div>
+<div class="result results_links web-result"><div class="result__body">
+  <h2><a class="result__a" href="https://exemplo.test/a">Primeiro <b>resultado</b></a></h2>
+  <a class="result__snippet" href="#">Um resumo</a></div></div>
+<div class="result results_links web-result"><div class="result__body">
+  <h2><a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexemplo.test%2Fb%3Fx%3D1&rut=z">Dois</a></h2>
+</div></div></div></body></html>"""
+
+
+def test_duckduckgo_le_resultados_sem_anuncios():
+    sent = []
+
+    def handler(request):
+        sent.append(request)
+        return httpx.Response(200, text=_DDG_HTML)
+
+    results = asyncio.run(DuckDuckGo(httpx.MockTransport(handler)).search("preço do aço", 5))
+    assert results == [SearchResult("Primeiro resultado", "https://exemplo.test/a", "Um resumo"),
+                       SearchResult("Dois", "https://exemplo.test/b?x=1", "")]
+    assert sent[0].url.host == "html.duckduckgo.com" and b"q=pre" in sent[0].content
+    assert len(asyncio.run(DuckDuckGo(httpx.MockTransport(handler)).search("aço", 1))) == 1
+
+
+@pytest.mark.parametrize("status,body", [(202, "<html>anomaly</html>"), (200, "<html>verifique</html>"), (429, "")])
+def test_duckduckgo_avisa_quando_nao_responde(status, body):
+    provider = DuckDuckGo(httpx.MockTransport(lambda r: httpx.Response(status, text=body)))
+    with pytest.raises(SearchError):
+        asyncio.run(provider.search("teste", 5))
+
+
+def test_duckduckgo_sem_resultados():
+    page = '<html><div class="no-results">Nada</div></html>'
+    provider = DuckDuckGo(httpx.MockTransport(lambda r: httpx.Response(200, text=page)))
+    assert asyncio.run(provider.search("xyzzy", 5)) == []
+
+
+def test_leitor_conecta_no_ip_conferido(monkeypatch):
+    seen = []
+
+    async def fake_address(url):
+        return None if "interno" in url else "93.184.216.34"
+
+    def handler(request):
+        seen.append((request.url.host, request.headers["host"], request.extensions.get("sni_hostname")))
+        if request.url.path == "/a":
+            return httpx.Response(302, headers={"location": "/b"})
+        if request.url.path == "/b":
+            return httpx.Response(200, headers={"content-type": "text/plain"}, text="conteúdo")
+        return httpx.Response(302, headers={"location": "http://interno.test/"})
+
+    monkeypatch.setattr(reader, "public_address", fake_address)
+    transport = httpx.MockTransport(handler)
+    assert asyncio.run(reader.read_page("https://exemplo.test/a", transport)) == "conteúdo"
+    assert seen == [("93.184.216.34", "exemplo.test", "exemplo.test")] * 2
+    assert asyncio.run(reader.read_page("https://exemplo.test/c", transport)) == ""
+
+
+def test_ocr_do_windows_le_imagem_e_pdf_digitalizado(tmp_path):
+    from PIL import Image, ImageDraw, ImageFont
+
+    from struturaai.core.documents import windows_ocr
+    from struturaai.core.documents.extract import ExtractError, extract
+
+    ocr = windows_ocr.create()
+    if ocr is None:
+        pytest.skip("Windows sem OCR")
+    image = Image.new("RGB", (1400, 300), "white")
+    ImageDraw.Draw(image).text((60, 100), "CONTRATO DE ALUGUEL", font=ImageFont.truetype("arial.ttf", 64),
+                               fill="black")
+    for name in ("foto.png", "digitalizado.pdf"):
+        image.save(tmp_path / name)
+        out = extract(tmp_path / name, ocr)
+        assert "CONTRATO DE ALUGUEL" in out.segments[0].text and not out.needs_ocr
+    (tmp_path / "ruim.png").write_bytes(b"isto nao e uma imagem")
+    with pytest.raises(ExtractError):
+        extract(tmp_path / "ruim.png", ocr)

@@ -12,17 +12,18 @@ Branch `frente/documentos`, já sobre a `main` com Voz, Assistente desktop e Fas
 - Chat: trechos citados como [D1], gravados em `message_source`. Conversa de um espaço não traz documentos de outro.
 - Ferramentas `buscar_documentos`, `ler_documento`, `comparar_documentos`, `associar_documento`.
 - Pesquisa na internet: interface `SearchProvider`, leitura com trafilatura, ferramentas `pesquisar_internet`
-  (Confirmar) e `salvar_pesquisa`. Desligada: não há provedor incluído.
+  (Confirmar) e `salvar_pesquisa`. Provedor DuckDuckGo: grátis, sem chave, sem conta, nada rodando no computador.
+  A pesquisa vem desligada; o usuário liga em Configurações > Documentos.
+- OCR nativo do Windows (local, sem download de modelo) para imagens e PDFs digitalizados.
 - Tela Documentos e página de configurações "Documentos".
 
-## O que depende de decisão do usuário
-- Provedor de pesquisa (Brave Search com chave própria ou SearXNG local).
-- Motor de OCR. O plano da Fase 0 já indicava o OCR nativo do Windows. Até lá, imagens e PDFs digitalizados
-  aparecem como "Precisa de OCR" e são achados só pelo nome.
+## Decisões do usuário (08/12/2026)
+- Tudo grátis, sem API paga: pesquisa pelo DuckDuckGo. Um SearXNG local pode entrar depois pela mesma interface.
+- OCR do Windows.
 
 ## Para o integrador: arquivos compartilhados alterados
 - `core/app.py`, `ui/app.py`, `Main.qml` (índice 9), `SettingsScreen.qml` (página no índice 11), `settings_schema.py`.
-- `pyproject.toml` e `uv.lock`: pypdfium2, python-docx, openpyxl, trafilatura.
+- `pyproject.toml` e `uv.lock`: pypdfium2, python-docx, openpyxl, trafilatura, lxml, winrt-*.
 - `core/services/chat_service.py` (fontes de documentos e web), `core/ai/functions.py` (limitações).
 - `core/memory/search.py` e `service.py`: parâmetro `exclude_types`.
 - `core/memory/store.py`: a visão geral do grafo esconde documentos sem ligação.
@@ -32,8 +33,10 @@ Branch `frente/documentos`, já sobre a `main` com Voz, Assistente desktop e Fas
 
 ## Limitações conhecidas
 - Sem observador de pastas em tempo real: as mudanças entram na próxima varredura.
-- Antes de ligar um provedor de pesquisa: o leitor de páginas valida o DNS e o httpx resolve de novo
-  (DNS rebinding ainda é possível); fixar o endereço validado.
+- O DuckDuckGo é lido pela página HTML, que não é uma API oficial: pode mudar ou pedir verificação. Nesse
+  caso a pesquisa avisa que falhou; o app não tenta contornar.
+- O OCR usa os idiomas instalados no Windows (nesta máquina, pt-BR). Documentos já indexados como
+  "Precisa de OCR" são lidos na próxima varredura.
 - Anexos copiados para dentro do app (`managed_file`) não foram feitos.
 - `message_source` guarda um trecho por documento em cada resposta (a lista completa fica em `meta.sources`).
 - Seletor de pastas nativo e clique nas fontes do chat não foram testados com o mouse.
