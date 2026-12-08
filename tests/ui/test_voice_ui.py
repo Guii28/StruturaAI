@@ -161,7 +161,7 @@ def test_cancelar_gravacao_e_transcricao(runtime, qtbot):
     behave(runtime, delay=60)
     runtime.voice.start("chat")
     runtime.voice.stop()
-    assert runtime.voice.state == "transcribing"
+    qtbot.waitUntil(lambda: runtime.voice.state == "transcribing", timeout=3000)
     qtbot.wait(400)
     runtime.voice.cancel()
     assert runtime.voice.state == "idle"
@@ -182,7 +182,7 @@ def test_silencio_nao_e_transcrito(runtime, qtbot):
     runtime.recorder.samples = np.zeros(16000, dtype=np.int16)
     runtime.voice.start("chat")
     runtime.voice.stop()
-    assert runtime.voice.state == "idle"
+    qtbot.waitUntil(lambda: runtime.voice.state == "idle", timeout=3000)
     assert "Não captei nenhum som" in runtime.toasts[-1][1]
     runtime.recorder.samples = np.full(16000, 4000, dtype=np.int16)
 

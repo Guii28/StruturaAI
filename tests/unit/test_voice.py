@@ -201,6 +201,18 @@ def test_motor_volta_para_o_processador_quando_a_gpu_falha(monkeypatch):
     monkeypatch.setattr(engine, "_load", lambda _, device: loaded.append(device) or Model(device))
     assert engine.transcribe("a.wav", "m", "auto") == {"text": "olá", "device": "cpu"}
     assert loaded == ["cuda", "cpu"]
+    monkeypatch.setattr(worker.Engine, "_devices", staticmethod(
+        lambda pref: ["cpu"] if pref == "cpu" else ["cuda", "cpu"]))
+    engine.transcribe("b.wav", "m", "auto")
+    assert loaded == ["cuda", "cpu", "cpu"]  # depois de falhar, não volta à GPU
+
+
+def test_sem_as_bibliotecas_cuda_usa_o_processador(monkeypatch):
+    import ctranslate2
+
+    monkeypatch.setattr(ctranslate2, "get_cuda_device_count", lambda: 1)
+    monkeypatch.setattr(worker, "gpu_libraries_available", lambda: False)
+    assert worker.Engine._devices("auto") == ["cpu"] and worker.Engine._devices("cuda") == ["cpu"]
 
 
 def test_protocolo_do_processo():
