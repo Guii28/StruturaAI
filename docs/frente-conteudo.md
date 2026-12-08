@@ -1,6 +1,6 @@
 # Frente E — Central de Conteúdo (Fase 6)
 
-Branch `frente/conteudo`, com rebase sobre `main` em b2b1d01.
+Branch `frente/conteudo`, com rebase sobre `main` em e1ef7cb; `uv run pytest`: 145 passando, 4 `live` fora.
 
 ## O que funciona
 - Conteúdos com todos os campos da §8.1 (cliente, projeto, plataforma, formato, tipo, descrição, roteiro, legenda, datas, responsável, arquivos, observações).
