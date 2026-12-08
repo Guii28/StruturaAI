@@ -15,6 +15,7 @@ PROCESS_SET_QUOTA = 0x0100
 PROCESS_TERMINATE = 0x0001
 INFINITE = 0xFFFFFFFF
 JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000
+JOB_OBJECT_LIMIT_BREAKAWAY_OK = 0x0800   # o instalador da atualização precisa sobreviver ao app
 JobObjectExtendedLimitInformation = 9
 
 
@@ -73,7 +74,7 @@ class KillOnCloseJob:
         if not job:
             return
         info = _EXTENDED_LIMIT()
-        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_BREAKAWAY_OK
         ok = k.SetInformationJobObject(ctypes.c_void_p(job), JobObjectExtendedLimitInformation,
                                        ctypes.byref(info), ctypes.sizeof(info))
         if ok:
@@ -91,3 +92,9 @@ class KillOnCloseJob:
             return bool(k.AssignProcessToJobObject(ctypes.c_void_p(self._job), ctypes.c_void_p(h)))
         finally:
             k.CloseHandle(ctypes.c_void_p(h))
+
+    def close(self) -> None:
+        """Fecha o Job: o Windows encerra os processos que ainda estão nele."""
+        if self._job:
+            ctypes.windll.kernel32.CloseHandle(ctypes.c_void_p(self._job))
+            self._job = None

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import sys
 import time
@@ -16,7 +17,7 @@ from PySide6.QtWidgets import QApplication
 
 from struturaai import APP_NAME, __version__
 from struturaai.shared.logging_setup import setup_logging
-from struturaai.shared.paths import DataPaths, package_dir
+from struturaai.shared.paths import DataPaths, package_dir, standard_data_dir
 from struturaai.ui.ai_controllers import ActionsController, AiController, PermissionsController
 from struturaai.ui.calendar_controller import CalendarController
 from struturaai.ui.content_controller import ContentController
@@ -39,6 +40,14 @@ log = logging.getLogger(__name__)
 UI_DIR = package_dir() / "ui"
 ASSETS = UI_DIR / "assets"
 INSTANCE_KEY = "StruturaAI-ui-instance"
+
+
+def instance_key(root: Path) -> str:
+    """Uma instância por pasta de dados: a pasta padrão usa a chave fixa; outra pasta (testes, pacote
+    conferido com dados temporários) tem a própria chave e não "encontra" o app aberto do usuário."""
+    if root.resolve() == standard_data_dir().resolve():
+        return INSTANCE_KEY
+    return INSTANCE_KEY + "-" + hashlib.sha1(str(root.resolve()).lower().encode()).hexdigest()[:12]
 
 
 def load_fonts() -> None:
@@ -113,15 +122,16 @@ def build(argv: list[str], data_dir: Path | None = None, single_instance: bool =
     instance_server = None
     if single_instance:
         # Instância única: uma segunda abertura apenas traz a janela existente para frente.
+        key = instance_key(paths.root)
         probe = QLocalSocket()
-        probe.connectToServer(INSTANCE_KEY)
+        probe.connectToServer(key)
         if probe.waitForConnected(300):
             probe.write(b"show")
             probe.waitForBytesWritten(300)
             return None
-        QLocalServer.removeServer(INSTANCE_KEY)
+        QLocalServer.removeServer(key)
         instance_server = QLocalServer()
-        instance_server.listen(INSTANCE_KEY)
+        instance_server.listen(key)
 
     load_fonts()
     link = CoreLink(data_dir)

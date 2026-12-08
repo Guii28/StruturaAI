@@ -17,7 +17,7 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 # Chave pública Ed25519 (32 bytes em base64). Vazia = atualizações ainda não configuradas.
-PUBLIC_KEY_B64 = ""
+PUBLIC_KEY_B64 = "EfLGwDAQMfYSLH6/GXYIJlylL2g/4ciPs56vmANL8q4="
 
 MAX_NOTES = 4000
 _SHA = re.compile(r"^[0-9a-f]{64}$")

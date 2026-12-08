@@ -29,9 +29,13 @@
 
 ## Testes
 
-333 testes na suíte normal, mais o de desempenho e o teste do pacote. Unidade e integração do atualizador em `tests/unit/test_updates.py` e `tests/integration/test_updates_core.py`.
+339 testes na suíte normal, mais o de desempenho e o teste do pacote. Unidade e integração do atualizador em `tests/unit/test_updates.py` e `tests/integration/test_updates_core.py`.
 
-## Pendências (do usuário)
+**Ponta a ponta** (`uv run python scripts/e2e_install_update.py`, aprovado): gera os instaladores 0.1.0 e 0.1.1, cria dados reais, instala a 0.1.0 em silêncio numa pasta temporária, abre sobre os dados, inicia o Core instalado dentro de um Job Object (como a interface) e atualiza pelo RPC com manifesto assinado; fecha o app no meio, e o instalador sobrevive (sai do Job Object), instala a 0.1.1 e reabre o app. Confere o backup `pre-atualizacao`, os dados intactos e registros sem erro; desinstala em silêncio e confere que os dados ficaram.
 
-- Instalar o Inno Setup 6 para gerar `STRUTURAAI-Setup.exe` e fazer o teste instalar → usar → atualizar.
-- Criar a chave de assinatura (`scripts/sign_release.py keygen`) e colar a chave pública em `manifest.py`; até lá as atualizações aparecem como "ainda não configuradas".
+Correções que esse teste revelou: o instalador da atualização morria junto com o app (agora sai do Job Object), e uma segunda instância com outra pasta de dados se confundia com o app aberto do usuário (agora a instância única é por pasta de dados).
+
+## Situação
+
+- Inno Setup 6 instalado; `build/installer/STRUTURAAI-Setup-0.1.0.exe` gerado (~155 MB).
+- Chave de assinatura criada (no Gerenciador de Credenciais do Windows) e chave pública em `manifest.py`. Falta só escolher onde publicar o manifesto (`update.manifest_url`).

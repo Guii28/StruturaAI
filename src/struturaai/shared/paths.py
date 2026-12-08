@@ -16,6 +16,11 @@ def default_data_dir() -> Path:
     override = os.environ.get("STRUTURAAI_DATA_DIR")
     if override:
         return Path(override)
+    return standard_data_dir()
+
+
+def standard_data_dir() -> Path:
+    r"""A pasta de dados de sempre (%LOCALAPPDATA%\StruturaAI), ignorando STRUTURAAI_DATA_DIR."""
     base = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
     return Path(base) / "StruturaAI"
 

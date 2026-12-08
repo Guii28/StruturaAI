@@ -116,9 +116,18 @@ def default_launcher(args: list[str]) -> None:
     """Inicia o instalador desvinculado deste processo (sobrevive ao encerramento do app)."""
     flags = 0
     if sys.platform == "win32":
-        flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW
-    subprocess.Popen(args, creationflags=flags, close_fds=True,  # noqa: S603
-                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        # fora do Job Object do app (senão o Windows encerra o instalador junto com o app)
+        flags = (subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW
+                 | subprocess.CREATE_BREAKAWAY_FROM_JOB)
+    io = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
+    try:
+        subprocess.Popen(args, creationflags=flags, close_fds=True, **io)  # noqa: S603
+    except OSError:
+        if not flags & getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0):
+            raise
+        # um Job Object de fora (não o do app) pode proibir a saída: inicia sem ela
+        subprocess.Popen(args, creationflags=flags & ~subprocess.CREATE_BREAKAWAY_FROM_JOB,  # noqa: S603
+                         close_fds=True, **io)
 
 
 def sha256_file(path: Path) -> str:

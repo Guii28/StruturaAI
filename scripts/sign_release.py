@@ -59,7 +59,7 @@ def keygen(force: bool) -> None:
 def sign(installer: Path, version: str, url: str, notes: str, out: Path) -> None:
     if not installer.is_file():
         sys.exit(f"Instalador não encontrado: {installer}")
-    if not url.startswith("https://"):
+    if not (url.startswith("https://") or url.startswith("file://")):   # file:// só para testes locais
         sys.exit("O endereço do instalador precisa começar com https://")
     key = _load_key()
     h = hashlib.sha256()
