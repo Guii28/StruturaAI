@@ -16,7 +16,8 @@ Item {
         { title: "Histórico de ações", icon: "history" },
         { title: "Backup", icon: "database" },
         { title: "Sobre", icon: "info" },
-        { title: "Voz", icon: "mic" }
+        { title: "Voz", icon: "mic" },
+        { title: "Assistente de desktop", icon: "assistant" }
     ]
 
     RowLayout {
@@ -63,7 +64,7 @@ Item {
                 x: 48
                 y: 40
                 onLoaded: flick.contentY = 0
-                sourceComponent: [general, appearance, ollama, aiPage, memoryPage, permissionsPage, activityPage, backup, about, voicePage][root.page]
+                sourceComponent: [general, appearance, ollama, aiPage, memoryPage, permissionsPage, activityPage, backup, about, voicePage, assistantPage][root.page]
             }
         }
     }
@@ -330,6 +331,7 @@ Item {
     Component { id: memoryPage; SettingsMemoryPage {} }
     Component { id: permissionsPage; SettingsPermissionsPage {} }
     Component { id: activityPage; SettingsActivityPage {} }
+    Component { id: assistantPage; SettingsAssistantPage {} }
 
     // ------------------------------------------------------------------ Backup
     Component {

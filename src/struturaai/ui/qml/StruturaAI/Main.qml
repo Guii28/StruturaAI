@@ -8,7 +8,7 @@ ApplicationWindow {
     height: 820
     minimumWidth: 980
     minimumHeight: 640
-    visible: true
+    visible: !StartHidden            // iniciado com o Windows: fica só na bandeja
     title: "StruturaAI"
     color: Theme.bg
     font.family: Theme.font

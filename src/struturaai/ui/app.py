@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import sys
+import time
 from pathlib import Path
 
 from PySide6.QtCore import QObject, Qt, QUrl, Slot
@@ -11,6 +12,7 @@ from PySide6.QtGui import QFont, QFontDatabase, QGuiApplication, QIcon
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickWindow
+from PySide6.QtWidgets import QApplication
 
 from struturaai import APP_NAME, __version__
 from struturaai.shared.logging_setup import setup_logging
@@ -18,8 +20,11 @@ from struturaai.shared.paths import DataPaths, package_dir
 from struturaai.ui.ai_controllers import ActionsController, AiController, PermissionsController
 from struturaai.ui.controllers import AppController, BackupController, ChatController, OllamaController
 from struturaai.ui.core_link import CoreLink
+from struturaai.ui.floating.controller import AssistantController
+from struturaai.ui.floating.hotkey import GlobalHotkey, default_api
+from struturaai.ui.floating.tray import tray_supported
 from struturaai.ui.memory_controller import MemoryController
-from struturaai.ui.platform_win import set_app_user_model_id, set_dark_title_bar
+from struturaai.ui.platform_win import default_startup_entry, set_app_user_model_id, set_dark_title_bar
 from struturaai.ui.voice_controller import VoiceController
 
 log = logging.getLogger(__name__)
@@ -92,7 +97,7 @@ def build(argv: list[str], data_dir: Path | None = None, single_instance: bool =
     set_app_user_model_id("Strutura.StruturaAI")
     if QGuiApplication.instance() is None:
         QGuiApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
-    app = QGuiApplication.instance() or QGuiApplication(argv)
+    app = QGuiApplication.instance() or QApplication(argv)   # QApplication: a bandeja usa QtWidgets
     app.setApplicationName(APP_NAME)
     app.setApplicationVersion(__version__)
     app.setOrganizationName("Strutura")
@@ -136,11 +141,39 @@ def build(argv: list[str], data_dir: Path | None = None, single_instance: bool =
     for key, ctrl in controllers.items():
         ctx.setContextProperty(qml_names[key], ctrl)
     ctx.setContextProperty("AssetsUrl", QUrl.fromLocalFile(str(ASSETS)).toString())
+
+    # Assistente de desktop. Com tela virtual (testes) nada é registrado no Windows.
+    offscreen = QGuiApplication.platformName() == "offscreen"
+    tray_visible = tray_supported(offscreen)
+    if "--minimized" in argv and not offscreen:
+        # no logon, a área de notificação pode demorar alguns segundos para existir
+        deadline = time.monotonic() + 15
+        while not tray_visible and time.monotonic() < deadline:
+            time.sleep(0.5)
+            app.processEvents()
+            tray_visible = tray_supported(offscreen)
+    floating_chat = ChatController(link, app_ctrl, ollama)
+    assistant = AssistantController(
+        link, app_ctrl, floating_chat, ollama, controllers["actions"], controllers["memory"],
+        GlobalHotkey(default_api(offscreen)), default_startup_entry(offscreen),
+        ASSETS / "brand" / "generated", tray_visible, app.quit, main_chat=chat)
+    controllers.update(assistant=assistant, floating_chat=floating_chat)
+    ctx.setContextProperty("Assistant", assistant)
+    ctx.setContextProperty("FloatingChat", floating_chat)
+    ctx.setContextProperty("StartHidden", "--minimized" in argv and tray_visible)
+    if tray_visible:
+        app.setQuitOnLastWindowClosed(False)   # quem decide é o AssistantController
     engine.load(QUrl.fromLocalFile(str(UI_DIR / "qml" / "StruturaAI" / "Main.qml")))
     if not engine.rootObjects():
         raise RuntimeError("falha ao carregar a interface QML")
     shell = Shell(engine, app_ctrl)
     shell.apply_title_bar()
+    # A janela flutuante já nasce carregada e oculta, para aparecer na hora.
+    engine.load(QUrl.fromLocalFile(str(UI_DIR / "qml" / "StruturaAI" / "FloatingWindow.qml")))
+    if len(engine.rootObjects()) < 2:
+        raise RuntimeError("falha ao carregar a janela flutuante")
+    assistant.attach(engine.rootObjects()[0], engine.rootObjects()[1])
+    app.aboutToQuit.connect(assistant.close)
     if instance_server is not None:
         instance_server.newConnection.connect(shell.raise_window)
     link.start()

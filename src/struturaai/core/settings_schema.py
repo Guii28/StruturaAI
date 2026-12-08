@@ -9,6 +9,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
+from struturaai.shared.hotkeys import DEFAULT_HOTKEY, parse_hotkey
+
 
 class AppSettings(BaseModel):
     # Geral
@@ -48,9 +50,20 @@ class AppSettings(BaseModel):
     voice_auto_send: bool = False              # enviar a transcrição sem revisão
     voice_input_device: str = Field("", max_length=300)   # vazio = microfone padrão do Windows
     voice_idle_unload_s: int = Field(120, ge=5, le=3600)  # libera a memória após esse tempo parado
+    # Assistente de desktop (janela flutuante, atalho global, bandeja)
+    assistant_hotkey_enabled: bool = True
+    assistant_hotkey: str = Field(DEFAULT_HOTKEY, max_length=40)
+    assistant_close_to_tray: bool = True        # fechar o painel mantém o assistente na bandeja
+    assistant_remember_position: bool = True
+    assistant_window_position: str = Field("", pattern=r"^(-?\d{1,6},-?\d{1,6})?$")  # "x,y"; vazio = topo
     # Backup
     backup_auto_enabled: bool = True
     backup_auto_keep: int = Field(7, ge=1, le=90)
+
+    @field_validator("assistant_hotkey")
+    @classmethod
+    def _hotkey(cls, v: str) -> str:
+        return parse_hotkey(v).text
 
     @field_validator("ollama_base_url")
     @classmethod
