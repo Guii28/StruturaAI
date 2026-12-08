@@ -335,8 +335,15 @@ class CalendarController(QObject):
         occurrence = form.get("occurrence") if only_this else ""
         if form.get("recurring") and not only_this:
             # editando a série a partir de uma data: a data inicial da série não muda
-            for key in ("start_day", "end_day"):
-                values.pop(key)
+            # (mas a duração em dias é a que está no editor, para não encurtar eventos de vários dias)
+            series = form.get("series_start_day")
+            if series:
+                span = date.fromisoformat(values["end_day"]) - date.fromisoformat(values["start_day"])
+                values["start_day"] = series
+                values["end_day"] = (date.fromisoformat(series) + span).isoformat()
+            else:
+                values.pop("start_day")
+                values.pop("end_day")
             if not start_time:
                 values.pop("start_time")
                 values.pop("end_time")

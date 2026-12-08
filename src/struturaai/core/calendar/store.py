@@ -240,7 +240,12 @@ class EventStore:
             if {"start_day", "start_time", "end_day", "end_time"} & set(changes):
                 row.update(self._retime(before, changes))
                 if row["starts_at"] != before["starts_at"]:
-                    row["exdates"] = "[]"
+                    # as datas já excluídas ou alteradas à parte continuam fora da série no novo horário
+                    row["exdates"] = _j(sorted(self._moved_key(k, before, row) for k in
+                                               orjson.loads(before["exdates"])))
+                    for child in self._children(event_id):
+                        self.conn.execute("UPDATE event SET original_start=? WHERE node_id=?",
+                                          (self._moved_key(child["original_start"], before, row), child["node_id"]))
             for key in ("location", "category"):
                 if key in changes:
                     row[key] = (changes[key] or "").strip()
@@ -289,6 +294,23 @@ class EventStore:
         starts_at, ends_at, all_day = self._stored(day, at, end_day, end_time, tz)
         return {"starts_at": starts_at, "ends_at": ends_at, "all_day": all_day, "tz": tz}
 
+    @staticmethod
+    def _moved_key(key: str, before: sqlite3.Row, after: dict[str, Any]) -> str:
+        """A mesma ocorrência (chave de EXDATE) depois que o início da série mudou."""
+        def local(value: str, all_day: Any, tz: str) -> datetime:
+            if all_day:
+                return datetime.combine(date.fromisoformat(value), time())
+            return from_utc(value, tz).replace(tzinfo=None)
+
+        old_first = local(before["starts_at"], before["all_day"], before["tz"])
+        new_first = local(after["starts_at"], after["all_day"], after["tz"])
+        day = local(key, before["all_day"], before["tz"]).date() + (new_first.date() - old_first.date())
+        return day.isoformat() if after["all_day"] else combine_utc(day, new_first.time(), after["tz"])
+
+    def _children(self, series_id: str) -> list[sqlite3.Row]:
+        """Datas de uma série que foram alteradas e viraram compromissos próprios."""
+        return self.conn.execute(self._SELECT + "WHERE e.recurrence_parent_id=?", (series_id,)).fetchall()
+
     def _detach(self, master: sqlite3.Row, occurrence: str, changes: dict[str, Any], actor: str) -> dict[str, Any]:
         view = self._view(master)
         all_day = bool(master["all_day"])
@@ -333,7 +355,12 @@ class EventStore:
     def _add_exdate(self, event_id: str, occurrence: str) -> None:
         r = self._raw(event_id)
         exdates = sorted(set(orjson.loads(r["exdates"])) | {occurrence})
+        self._set_exdates(event_id, exdates)
+
+    def _set_exdates(self, event_id: str, exdates: list[str]) -> None:
         self.conn.execute("UPDATE event SET exdates=?, dirty=1 WHERE node_id=?", (_j(exdates), event_id))
+        # o envio ao Google usa updated_at para saber se algo mudou enquanto a requisição estava no ar
+        self.conn.execute("UPDATE node SET updated_at=? WHERE id=?", (utc_now_iso(), event_id))
         self.reminders.refresh(event_id)
 
     def _write_row(self, event_id: str, row: dict[str, Any]) -> None:
@@ -371,19 +398,23 @@ class EventStore:
                 self._add_exdate(event_id, occurrence)
                 self.mem._log("event", event_id, "update", None, {"exdate": occurrence}, actor)
             return {"event_id": event_id, "exdate": occurrence}
-        return self.mem.delete_node(event_id, actor=actor)
+        with transaction(self.conn):
+            children = [self.mem.delete_node(c["node_id"], actor=actor) for c in self._children(event_id)]
+            payload = self.mem.delete_node(event_id, actor=actor)
+        return {**payload, "children": children}
 
     def restore(self, payload: dict[str, Any]) -> None:
         with transaction(self.conn):
             if payload.get("exdate"):
                 r = self._raw(payload["event_id"])
                 exdates = [x for x in orjson.loads(r["exdates"]) if x != payload["exdate"]]
-                self.conn.execute("UPDATE event SET exdates=?, dirty=1 WHERE node_id=?",
-                                  (_j(exdates), payload["event_id"]))
-                self.reminders.refresh(payload["event_id"])
+                self._set_exdates(payload["event_id"], exdates)
                 return
-            self.mem.restore(payload)
-            for nid in payload.get("node_ids", []):
+            nodes: list[str] = []
+            for part in (payload, *payload.get("children", [])):
+                self.mem.restore(part)
+                nodes += part.get("node_ids", [])
+            for nid in nodes:
                 # já apagado no serviço externo: volta como compromisso novo
                 self.conn.execute("UPDATE event SET external_id=NULL, etag=NULL, remote_deleted=0, dirty=1 "
                                   "WHERE node_id=? AND remote_deleted=1", (nid,))

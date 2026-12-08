@@ -107,3 +107,33 @@ def test_lembrete_aparece_e_pede_notificacao(runtime, qtbot):
     screen.setProperty("page", 11)
     qtbot.wait(200)
     assert not qml_errors(runtime), qml_errors(runtime)
+
+
+def test_editar_serie_de_varios_dias_nao_encurta(runtime, qtbot):
+    win = runtime.window()
+    win.setProperty("section", 8)
+    loaded: list[dict] = []
+    runtime.calendar.eventLoaded.connect(lambda data: loaded.append(data))
+    start = date.today() + timedelta(days=2)
+    runtime.calendar.newEvent(start.isoformat(), "20:00")
+    form = {**loaded[-1], "title": "Plantão longo", "rrule": "FREQ=MONTHLY",
+            "end_br": f"{start + timedelta(days=2):%d/%m/%Y}", "end_time": "18:00"}
+    assert runtime.calendar.saveEvent(form, False)
+    runtime.calendar.openDay(start.isoformat())
+    runtime.calendar.setView("day")
+
+    def found():
+        return [i for d in runtime.calendar.days for i in d["items"] if i["title"] == "Plantão longo"]
+
+    qtbot.waitUntil(lambda: bool(found()), timeout=5000)
+    item = found()[0]
+    count = len(loaded)
+    runtime.calendar.editEvent(item["id"], item["occurrence"])
+    qtbot.waitUntil(lambda: len(loaded) > count, timeout=5000)
+    edit = {**loaded[-1], "series_start_day": loaded[-1]["start_day"]}
+    assert runtime.calendar.saveEvent(edit, False)
+    qtbot.wait(300)
+    count = len(loaded)
+    runtime.calendar.editEvent(item["id"], item["occurrence"])
+    qtbot.waitUntil(lambda: len(loaded) > count, timeout=5000)
+    assert loaded[-1]["end_br"] == form["end_br"] and loaded[-1]["end_time"] == "18:00"

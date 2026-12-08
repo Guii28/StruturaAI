@@ -207,3 +207,51 @@ def test_excluir_pede_confirmacao_para_a_ia(app):
 
     assert asyncio.run(scenario()).status == "denied"
     assert len(app.tasks.list("open")) == 1
+
+
+def test_mudar_o_horario_da_serie_nao_ressuscita_datas(app):
+    start = date.today() + timedelta(days=1)
+    event = app.events.create("Aula", start, time(9), rrule="FREQ=WEEKLY")
+    window = (start, start + timedelta(days=20))
+    occ = app.events.occurrences(*window)
+    app.events.delete(event["id"], occurrence=occ[1]["occurrence"])
+    app.events.update(event["id"], {"title": "Aula extra"}, occurrence=occ[2]["occurrence"])
+    app.events.update(event["id"], {"start_time": time(10)})
+    shown = app.events.occurrences(*window)
+    assert [(o["title"], o["start_time"]) for o in shown] == [("Aula", "10:00"), ("Aula extra", "09:00")]
+
+
+def test_excluir_a_serie_leva_as_datas_alteradas_e_volta_junto(app):
+    start = date.today() + timedelta(days=1)
+    event = app.events.create("Treino", start, time(9), rrule="FREQ=WEEKLY;COUNT=3")
+    window = (start, start + timedelta(days=20))
+    app.events.update(event["id"], {"start_time": time(11)},
+                      occurrence=app.events.occurrences(*window)[1]["occurrence"])
+    payload = app.events.delete(event["id"])
+    assert app.events.occurrences(*window) == []
+    app.events.restore(payload)
+    assert len(app.events.occurrences(*window)) == 3
+
+
+def test_adiar_repeticao_nao_perde_a_proxima(app):
+    start = date.today() + timedelta(days=1)
+    app.events.create("Diária", start, time(9), rrule="FREQ=DAILY", reminder_minutes=10)
+    first = datetime.combine(start, time(8, 50)).astimezone()
+    [fired] = app.reminders.due(first)
+    app.reminders.snooze(fired["id"], 10, first)
+    [again] = app.reminders.due(first + timedelta(minutes=10))
+    assert "09:00" in again["body"] and again["id"] == fired["id"]
+    assert len(app.reminders.due(first + timedelta(days=1))) == 1
+    assert len(app.reminders.due(first + timedelta(days=2))) == 1
+
+
+@pytest.mark.parametrize("phrase", ["{d} de {m} às 10h", "daqui a 3 dias às 10h", "{d:02d}/{n:02d} às 10h"])
+def test_ia_remarca_o_dia_e_nao_so_a_hora(app, phrase):
+    app.events.create("Reunião", date.today() + timedelta(days=1), time(9))
+    target = date.today() + timedelta(days=3)
+    months = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro",
+              "outubro", "novembro", "dezembro"]
+    when = phrase.format(d=target.day, m=months[target.month - 1], n=target.month)
+    moved = run(app, "atualizar_compromisso", {"compromisso": "Reunião", "quando": when})
+    assert moved.status == "done", moved.error
+    assert (moved.result["data"], moved.result["inicio"]) == (target.isoformat(), "10:00")

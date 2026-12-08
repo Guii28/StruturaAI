@@ -44,6 +44,7 @@ Popup {
     function save() {
         const data = {
             "id": form.id, "occurrence": form.occurrence, "recurring": form.recurring,
+            "series_start_day": form.start_day,
             "title": titleField.text, "start_br": startDay.text, "start_time": startTime.text,
             "end_br": endDay.text, "end_time": endTime.text, "location": place.text, "description": notes.text,
             "people": people.map(p => p.id)

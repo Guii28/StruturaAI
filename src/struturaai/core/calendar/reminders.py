@@ -1,6 +1,7 @@
 """Lembretes de tarefas e compromissos. Cada alvo tem no máximo um lembrete, com a antecedência em minutos.
 
-Para compromissos que se repetem, a mesma linha anda para a próxima ocorrência depois de cada aviso.
+Para compromissos que se repetem, o aviso disparado fica guardado (é ele que pode ser adiado) e uma linha
+nova é agendada para a próxima ocorrência.
 Os avisos só saem com o StruturaAI aberto; os perdidos há menos de um dia são mostrados na volta.
 """
 
@@ -100,10 +101,16 @@ class ReminderStore:
             with transaction(self.conn):
                 recurring = self.conn.execute("SELECT 1 FROM event WHERE node_id=? AND rrule IS NOT NULL",
                                               (r["target_id"],)).fetchone()
-                if recurring:
-                    self._schedule(r["id"], max(base, now - MISSED_LIMIT))
-                else:
-                    self.conn.execute("UPDATE reminder SET status='fired', snoozed_until=NULL WHERE id=?", (r["id"],))
+                self.conn.execute("UPDATE reminder SET status='fired', snoozed_until=NULL WHERE id=?", (r["id"],))
+                # um aviso adiado já teve a próxima ocorrência agendada no primeiro disparo
+                if recurring and not r["snoozed_until"]:
+                    self.conn.execute("DELETE FROM reminder WHERE target_id=? AND status='fired' AND id<>?",
+                                      (r["target_id"], r["id"]))
+                    following = new_id()
+                    self.conn.execute(
+                        "INSERT INTO reminder(id, target_id, minutes_before, status, created_at) "
+                        "VALUES (?,?,?,'pending',?)", (following, r["target_id"], r["minutes_before"], utc_now_iso()))
+                    self._schedule(following, max(base, now - MISSED_LIMIT))
             if now - planned > MISSED_LIMIT:
                 continue
             local = base.astimezone(zone())

@@ -61,3 +61,19 @@ def test_intervalo_e_campo_iso():
     p = dates.parse_day("2027-02-01 08:15", NOW)
     assert (p.day, p.at) == (date(2027, 2, 1), time(8, 15))
     assert not dates.parse_day("2027-02-30", NOW).found
+
+
+def test_dia_da_semana_de_hoje_com_horario_passado_vai_para_a_semana_que_vem():
+    assert dates.parse("reunião segunda às 9h", NOW).day == date(2026, 12, 14)
+    assert dates.parse("reunião segunda às 18h", NOW).day == date(2026, 12, 7)
+    assert dates.parse("reunião nesta segunda às 9h", NOW).day == date(2026, 12, 7)
+
+
+@pytest.mark.parametrize(("text", "day", "at"), [
+    ("daqui a 3 dias às 10h", date(2026, 12, 10), time(10)),
+    ("daqui a 2 semanas", date(2026, 12, 21), None),
+    ("daqui a 2 horas", date(2026, 12, 7), time(19)),
+])
+def test_daqui_a_nao_vira_horario(text, day, at):
+    p = dates.parse(text, NOW)
+    assert (p.day, p.at) == (day, at)

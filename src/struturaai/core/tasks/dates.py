@@ -32,7 +32,8 @@ NUMBERS = {"um": 1, "uma": 1, "dois": 2, "duas": 2, "tres": 3, "quatro": 4, "cin
 _NUM = r"(\d{1,3}|" + "|".join(NUMBERS) + r")"
 _WD = r"(segunda|terca|quarta|quinta|sexta|sabado|domingo)"
 _WDS = r"(?:segundas?|tercas?|quartas?|quintas?|sextas?|sabados?|domingos?)(?:[- ]feiras?)?"
-_MONTH = "(" + "|".join(MONTHS) + ")"
+_MONTH_NAMES = "|".join(MONTHS)
+_MONTH = f"({_MONTH_NAMES})"
 _PREP = r"(?:(?:ate|para|pra|pro|no|na|em|ao|a|neste|nesta|nesse|nessa|este|esta|esse|essa|o|dia)\s+)*"
 
 
@@ -43,6 +44,7 @@ class Parsed:
     end: time | None = None
     rrule: str | None = None
     rest: str = ""                 # texto sem a expressão de data
+    explicit_day: bool = False     # o texto citou uma data (não só horário ou repetição)
 
     @property
     def found(self) -> bool:
@@ -162,7 +164,10 @@ def _parse_time(sc: _Scanner) -> tuple[time | None, time | None]:
         if m:
             return (time(12, 30) if "meia" in m.group(0).split("dia")[-1] else value), None
     patterns = (
-        rf"(?:as|a|a partir das|la pelas)\s+(\d{{1,2}})(?:\s*(?:h|:)\s*(\d{{2}})?|\s*horas?)?"
+        # "daqui a 3 dias" e "de 1 a 3 de março" não são horários
+        rf"(?<!daqui )(?:as|a|a partir das|la pelas)\s+(\d{{1,2}})"
+        rf"(?!\d|\s*(?:dias?|semanas?|mes(?:es)?|anos?|minutos?)\b|\s+de\s+(?:{_MONTH_NAMES})\b)"
+        rf"(?:\s*(?:h|:)\s*(\d{{2}})?|\s*horas?)?"
         rf"(?:\s+e\s+(meia))?{_PERIOD}",
         rf"(\d{{1,2}})\s*(?:h|:)\s*(\d{{2}})?(?:\s+e\s+(meia))?{_PERIOD}",
         r"(\d{1,2})()()\s*(?:da|de)\s+(manha|tarde|noite|madrugada)",
@@ -293,6 +298,8 @@ def _parse_day(sc: _Scanner, now: datetime) -> tuple[date | None, time | None]:
         if not (prep or nxt or after or plain_ok):
             continue
         sc.spans.append((s, e))
+        # "segunda" dito na própria segunda pode virar a da semana que vem se o horário já passou
+        sc.bare_weekday = not (nxt or after or re.match(r"(?:n?est|n?ess)[ae]\b", prep))
         return next_weekday(today, WEEKDAYS[wd], strictly=bool(nxt or after)), None
     return None, None
 
@@ -310,6 +317,9 @@ def parse(text: str, now: datetime | None = None) -> Parsed:
             start = {"manha": time(9, 0), "tarde": time(14, 0), "noite": time(19, 0)}[m.group(1)]
     explicit = day is not None
     day = day or rec_day
+    passed = start is not None and start <= now.time().replace(tzinfo=None)
+    if explicit and not rrule and passed and day == now.date() and getattr(sc, "bare_weekday", False):
+        day += timedelta(days=7)
     if rrule and not explicit and day == now.date() and start is not None and start <= now.time().replace(tzinfo=None):
         # "toda segunda às 9h" dito na segunda à tarde começa na semana que vem
         following = rrulestr(rrule, dtstart=datetime.combine(day, start)).after(now.replace(tzinfo=None))
@@ -318,7 +328,7 @@ def parse(text: str, now: datetime | None = None) -> Parsed:
         day = now.date()
         if start is not None and start <= now.time().replace(tzinfo=None):
             day += timedelta(days=1)
-    return Parsed(day=day, at=start, end=end, rrule=rrule, rest=sc.rest())
+    return Parsed(day=day, at=start, end=end, rrule=rrule, rest=sc.rest(), explicit_day=explicit)
 
 
 def parse_day(text: str, now: datetime | None = None) -> Parsed:
@@ -328,6 +338,6 @@ def parse_day(text: str, now: datetime | None = None) -> Parsed:
         y, mo, d, h, mi = m.groups()
         day = _safe_date(int(y), int(mo), int(d))
         if day:
-            return Parsed(day=day, at=time(int(h), int(mi)) if h else None)
+            return Parsed(day=day, at=time(int(h), int(mi)) if h else None, explicit_day=True)
         return Parsed(rest=text)
     return parse(text, now)
