@@ -12,7 +12,14 @@ from typing import Any
 from struturaai import __version__
 from struturaai.core.ai.permissions import PermissionService
 from struturaai.core.ai.router import Router
-from struturaai.core.ai.tools import conversation_tools, memory_tools, org_tools, system_tools
+from struturaai.core.ai.tools import (
+    calendar_tools,
+    conversation_tools,
+    memory_tools,
+    org_tools,
+    system_tools,
+    task_tools,
+)
 from struturaai.core.ai.tools.base import ToolContext, ToolError, ToolExecutor, ToolRegistry
 from struturaai.core.db.backup import BackupError, create_backup, list_backups, rotate_backups
 from struturaai.core.db.connection import open_database
@@ -31,6 +38,8 @@ from struturaai.core.services.ai_manager import AiManager
 from struturaai.core.services.chat_service import ChatService
 from struturaai.core.services.jobs import JobQueue
 from struturaai.core.services.ollama_service import OllamaService
+from struturaai.core.tasks import rpc as productivity_rpc
+from struturaai.core.tasks.service import ProductivityService
 from struturaai.core.voice import rpc as voice_rpc
 from struturaai.core.voice.service import VoiceService
 from struturaai.shared.ipc import protocol as p
@@ -93,12 +102,19 @@ class CoreApp:
         self.org = OrgService(self.db, self.bus, self.memory)
         org_tools.register(self.tools, self.org)
         self.voice = VoiceService(self.bus, self.settings, self.paths)
+        # Produtividade (Fase 5): tarefas, agenda, lembretes e Google Agenda
+        self.productivity = ProductivityService(
+            self.db, self.bus, self.settings, self.memory,
+            has_listener=lambda: self.server.connection_count > 0)
+        task_tools.register(self.tools, self.productivity)
+        calendar_tools.register(self.tools, self.productivity)
 
         self.server = RpcServer(self.pipe, self.authkey, loop, self.bus)
         self._register_handlers()
         self.server.start()
         self.ollama.start()
         self.jobs.start()
+        self.productivity.start()
         self._tasks.append(loop.create_task(self._auto_backup_loop()))
         self.bus.emit("core.ready", {"version": __version__})
         log.info("Core pronto (pid %d)", os.getpid())
@@ -113,6 +129,7 @@ class CoreApp:
         await self.chat.cancel_all()
         await self.voice.close()
         await self.jobs.stop()
+        await self.productivity.stop()
         for t in self._tasks:
             t.cancel()
         await self.ollama.stop()
@@ -176,6 +193,7 @@ class CoreApp:
         memory_rpc.register(self.server, self.memory, self._user_action)
         org_rpc.register(self.server, self.org, self._user_action)
         voice_rpc.register(self.server, self.voice)
+        productivity_rpc.register(self.server, self.productivity, self._user_action)
         r("backup.create", self._backup_create)
         r("backup.list", self._backup_list)
 

@@ -56,6 +56,13 @@ class AppSettings(BaseModel):
     assistant_close_to_tray: bool = True        # fechar o painel mantém o assistente na bandeja
     assistant_remember_position: bool = True
     assistant_window_position: str = Field("", pattern=r"^(-?\d{1,6},-?\d{1,6})?$")  # "x,y"; vazio = topo
+    # Tarefas e calendário
+    tasks_remind_timed: bool = True            # tarefa com horário ganha lembrete na hora
+    calendar_default_view: Literal["day", "week", "month", "agenda"] = "week"
+    calendar_default_reminder_minutes: int = Field(15, ge=-1, le=40320)   # -1 = sem lembrete
+    calendar_notifications: bool = True        # notificações do Windows nos lembretes
+    calendar_google_client_id: str = Field("", max_length=200)
+    calendar_sync_minutes: int = Field(10, ge=0, le=1440)                  # 0 = só manual
     # Backup
     backup_auto_enabled: bool = True
     backup_auto_keep: int = Field(7, ge=1, le=90)

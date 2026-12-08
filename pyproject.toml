@@ -12,6 +12,8 @@ dependencies = [
     "sqlite-vec>=0.1.9",
     "numpy>=2.5.5",
     "faster-whisper>=1.2",
+    "python-dateutil>=2.9",
+    "keyring>=25",
 ]
 
 [dependency-groups]
