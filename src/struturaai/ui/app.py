@@ -18,6 +18,7 @@ from struturaai import APP_NAME, __version__
 from struturaai.shared.logging_setup import setup_logging
 from struturaai.shared.paths import DataPaths, package_dir
 from struturaai.ui.ai_controllers import ActionsController, AiController, PermissionsController
+from struturaai.ui.calendar_controller import CalendarController
 from struturaai.ui.controllers import AppController, BackupController, ChatController, OllamaController
 from struturaai.ui.core_link import CoreLink
 from struturaai.ui.floating.controller import AssistantController
@@ -26,6 +27,7 @@ from struturaai.ui.floating.tray import tray_supported
 from struturaai.ui.memory_controller import MemoryController
 from struturaai.ui.org_controller import OrgController
 from struturaai.ui.platform_win import default_startup_entry, set_app_user_model_id, set_dark_title_bar
+from struturaai.ui.tasks_controller import TasksController
 from struturaai.ui.voice_controller import VoiceController
 
 log = logging.getLogger(__name__)
@@ -131,10 +133,12 @@ def build(argv: list[str], data_dir: Path | None = None, single_instance: bool =
         "memory": MemoryController(link, app_ctrl),
         "org": OrgController(link, app_ctrl),
         "voice": VoiceController(link, app_ctrl),
+        "tasks": TasksController(link, app_ctrl),
+        "calendar": CalendarController(link, app_ctrl),
     }
     qml_names = {"app_ctrl": "App", "ollama": "Ollama", "chat": "Chat", "backups": "Backups", "ai": "Ai",
                  "permissions": "Permissions", "actions": "Actions", "memory": "Memory", "org": "Org",
-                 "voice": "Voice"}
+                 "voice": "Voice", "tasks": "Tasks", "calendar": "Cal"}
 
     engine = QQmlApplicationEngine()
     engine.addImportPath(str(UI_DIR / "qml"))
@@ -160,6 +164,10 @@ def build(argv: list[str], data_dir: Path | None = None, single_instance: bool =
         GlobalHotkey(default_api(offscreen)), default_startup_entry(offscreen),
         ASSETS / "brand" / "generated", tray_visible, app.quit, main_chat=chat)
     controllers.update(assistant=assistant, floating_chat=floating_chat)
+    # lembretes viram notificação do Windows pelo ícone da bandeja
+    controllers["calendar"].notificationRequested.connect(
+        lambda title, body: assistant.tray.icon.showMessage(title, body, assistant.tray.icon.icon(), 10000)
+        if assistant.tray.available else None)
     ctx.setContextProperty("Assistant", assistant)
     voice = controllers["voice"]       # a bandeja mostra "ouvindo" enquanto o microfone grava
     voice.changed.connect(lambda: assistant.setListening(voice.state == "recording"))
