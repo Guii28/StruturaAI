@@ -2,6 +2,8 @@
 
 Segundo cérebro local para Windows 11: conversas com modelos do Ollama, memória, setores, tarefas, calendário, conteúdo e documentos — tudo rodando no seu computador.
 
+> **Projeto encerrado em dezembro de 2026.** O código fica aqui como está, completo e funcionando; o instalador da última versão está em [Releases](https://github.com/Guii28/StruturaAI/releases).
+
 Status: **Fases 0 a 10 concluídas**: conversa com o Ollama, Gerenciador de IA, memória inteligente, setores e espaços com separação entre clientes, pessoas e projetos, tarefas e agenda, conteúdo, documentos com pesquisa grátis, assistente de desktop, voz, Visão geral, busca global, ações no Windows, empacotamento e atualizador assinado. Como usar: [docs/MANUAL-DE-USO.md](docs/MANUAL-DE-USO.md).
 
 ## Abrir o app (desenvolvimento)
