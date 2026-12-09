@@ -297,3 +297,25 @@ def test_estouro_de_contexto_nao_cai_na_reserva(core, fake_ollama):
     models = [b["model"] for b in _chats(fake_ollama)]
     assert models == ["qwen3:4b", "qwen3:4b"]                    # tentou de novo enxuto, sem trocar de modelo
     assert len(_chats(fake_ollama)[-1]["tools"]) <= 14
+
+
+def test_ia_que_diz_que_fez_sem_fazer_e_cobrada_uma_vez(core, fake_ollama):
+    fake_ollama.tool_models = {"qwen3:4b"}
+    core.call("ollama.refresh")
+    fake_ollama.reply_words = ["Criei", " a", " tarefa", "."]
+    fake_ollama.tools_only_after = "Mensagem do sistema StruturaAI"
+    fake_ollama.tool_calls_queue = [{"name": "criar_tarefa", "arguments": {"titulo": "Ligar para o Angelo"}}]
+    _, msg = _send_and_wait(core, text="Crie a tarefa de ligar para o Angelo", function="organization")
+    assert msg["status"] == "complete"
+    assert [t["name"] for t in msg["meta"]["tools"]] == ["criar_tarefa"]
+    assert msg["content"] == "Criei a tarefa."            # a frase falsa do 1º passo foi apagada
+    assert "Ligar para o Angelo" in str(core.call("tasks.list", {"view": "open"})["groups"])
+
+
+def test_ia_que_insiste_sem_fazer_recebe_aviso(core, fake_ollama):
+    fake_ollama.tool_models = {"qwen3:4b"}
+    core.call("ollama.refresh")
+    fake_ollama.reply_words = ["Criei", " a", " tarefa", "."]
+    _, msg = _send_and_wait(core, text="Crie a tarefa de ligar para o Angelo", function="organization")
+    assert msg["content"].startswith("Criei a tarefa.") and "nenhuma ação foi executada" in msg["content"]
+    assert msg["content"].count("Criei a tarefa.") == 1

@@ -373,7 +373,7 @@ class ChatController(QObject):
             m = self.messages.get(data["message_id"])
             if m is not None:
                 self.messages.update(data["message_id"], {
-                    "content": m["content"] + data["content"],
+                    "content": data["content"] if data.get("replace") else m["content"] + data["content"],
                     "thinking": (m.get("thinking") or "") + data["thinking"],
                 })
                 self.scrollToEnd.emit()

@@ -101,8 +101,12 @@ def is_context_error(exc: BaseException) -> bool:
 
 _CLAIM = re.compile(r"\b(criei|adicionei|salvei|cadastrei|agendei|registrei|marquei|atualizei|alterei|"
                     r"exclu[ií]|removi|apaguei|movi|renomeei|relacionei|conclu[ií]|anotei|guardei|"
-                    r"(foi|foram) (criad|adicionad|salv|cadastrad|agendad|registrad|atualizad|exclu[ií]d)\w*)",
+                    r"(criad|adicionad|cadastrad|agendad|registrad|atualizad|alterad|salv|exclu[ií]d|removid|"
+                    r"apagad|marcad|vinculad|relacionad)[ao]s?\b)",
                     re.IGNORECASE)
+NUDGE = ("(Mensagem do sistema StruturaAI) Sua resposta diz que fez algo que não aconteceu. {note} "
+         "Chame agora a ferramenta certa com os dados do pedido (corrigindo o que falhou). Se não for "
+         "possível, diga claramente o que não foi feito.")
 _WRITE = re.compile(r"^(criar|alterar|atualizar|excluir|salvar|corrigir|mover|renomear|relacionar|adicionar|"
                     r"associar|mesclar)_")
 
@@ -473,10 +477,23 @@ class ChatService:
                                                     r.options["num_ctx"], tool_tokens)
         ctx = ToolContext(conversation_id=cid, message_id=mid, requested_by="ai")
 
+        nudged = False
         for step in range(MAX_TOOL_STEPS + 1):
             use_tools = tools if step < MAX_TOOL_STEPS else None
+            before = len(att.content)
             step_content, calls = await self._stream_step(base, mid, r, convo, use_tools, att)
             if not calls:
+                note = honesty_note(step_content, att.tools) if step_content.strip() else ""
+                if use_tools and not nudged and note:
+                    # disse que fez sem chamar a ferramenta: apaga a frase e pede uma vez para agir de verdade
+                    nudged = True
+                    del att.content[before:]
+                    self._bus.emit("chat.delta", {**base, "content": "".join(att.content), "thinking": "",
+                                                  "replace": True})
+                    convo.append({"role": "assistant", "content": step_content})
+                    why = note.replace("⚠ Aviso do StruturaAI: ", "").strip()
+                    convo.append({"role": "user", "content": NUDGE.format(note=why)})
+                    continue
                 return
             convo.append({"role": "assistant", "content": step_content, "tool_calls": calls})
             for call in calls:

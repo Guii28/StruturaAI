@@ -30,6 +30,7 @@ class FakeOllama:
         self.enforce_ctx = True                     # recusa, como o Ollama, prompt maior que o num_ctx
         self.chars_per_token = 3.3                  # o JSON das ferramentas rende ~3,3 caracteres por token
         self.tool_calls_queue: list[dict[str, Any]] = []  # chamadas de ferramenta a devolver, em ordem
+        self.tools_only_after: str | None = None    # só chama a ferramenta se a última mensagem tiver isto
         self.route_function = "assistant"           # resposta do roteador (saída estruturada)
         self.route_confidence = 0.9
         self.route_map: dict[str, str] = {}          # trecho da mensagem -> função
@@ -123,7 +124,9 @@ class FakeOllama:
                     fake.loaded.add(model)
                     if payload.get("stream") is False:
                         return self._json(200, fake._single_reply(payload))
-                    if payload.get("tools") and fake.tool_calls_queue:
+                    last = (payload.get("messages") or [{}])[-1].get("content") or ""
+                    allowed = fake.tools_only_after is None or fake.tools_only_after in last
+                    if payload.get("tools") and fake.tool_calls_queue and allowed:
                         call = fake.tool_calls_queue.pop(0)
                         self.send_response(200)
                         self.send_header("Content-Type", "application/x-ndjson")
